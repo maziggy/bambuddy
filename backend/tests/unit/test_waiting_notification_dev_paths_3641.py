@@ -103,7 +103,7 @@ async def test_a_missing_filament_and_a_short_spool_are_both_carried_in_order(ct
 
     result.waiting.assert_awaited_once()
     kwargs = result.waiting.await_args.kwargs
-    assert kwargs["waiting_reason"] == f"Waiting for filament: X1C-1: {_BROWN_TEXT}, {_DEFICIT_TEXT}"
+    assert kwargs["waiting_reason"] == f"Waiting for filament: {_BROWN_TEXT}, {_DEFICIT_TEXT}"
     assert kwargs["filaments"] == [BROWN, SHORT_SLOT]
 
 

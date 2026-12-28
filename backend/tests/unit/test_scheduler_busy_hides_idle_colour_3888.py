@@ -18,6 +18,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from sqlalchemy import update
 
+from backend.app.models.print_queue import PrintQueueItem, PrintQueueVariant
 from backend.app.models.printer import Printer
 from backend.app.services.inventory_stock import StockEntry
 from backend.app.services.print_scheduler import _NO_STOCK_SUFFIX, PrintScheduler, _what_wait_asks
@@ -80,9 +81,10 @@ class TestMatcher:
                     MagicMock(side_effect=connected),
                 )
             )
-            stack.enter_context(
-                patch.object(scheduler, "_is_printer_idle", MagicMock(side_effect=lambda pid, *a, **k: idle(pid)))
-            )
+            if idle is not None:  # None: the scheduler's own check, with its plate gate
+                stack.enter_context(
+                    patch.object(scheduler, "_is_printer_idle", MagicMock(side_effect=lambda pid, *a, **k: idle(pid)))
+                )
             for p in (_trays(), *extra):
                 stack.enter_context(p)
             async with ctx.session_maker() as db:
@@ -142,6 +144,89 @@ class TestMatcher:
         assert set(holds) == {2, 3}
 
     @pytest.mark.asyncio
+    async def test_a_held_back_printer_that_prints_is_not_named(self, ctx):
+        # X1C-2 is interlocked while it prints with blue: no spool change there.
+        (_, reason), holds, _ = await self._find(ctx, idle=lambda pid: pid == 3, exclude={1, 2})
+
+        assert reason == "Waiting for filament: X1C-3 (needs PLA (Red)) | Busy: X1C-1"
+        assert set(holds) == {3}
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("exclude", [{1}, {1, 2}], ids=["free", "excluded"])
+    @pytest.mark.parametrize("state", ["FINISH", "RUNNING"])
+    async def test_a_printer_waiting_for_plate_confirmation_is_named(self, ctx, exclude, state):
+        # The scheduler's own idle check: the plate gate holds the job on X1C-2,
+        # not the spool change, whether or not a pinned job took it out of the
+        # search. One that prints is busy, whatever its plate flag says.
+        def status(pid):
+            return SimpleNamespace(**{**vars(_status(pid)), "state": state if pid == 2 else "IDLE"})
+
+        manager = "backend.app.services.print_scheduler.printer_manager"
+        (_, reason), holds, _ = await self._find(
+            ctx,
+            idle=None,
+            exclude=exclude,
+            extra=(
+                patch(f"{manager}.get_status", MagicMock(side_effect=status)),
+                patch(f"{manager}.is_awaiting_plate_clear", MagicMock(side_effect={2}.__contains__)),
+            ),
+        )
+
+        if state == "FINISH":
+            assert reason == f"{WAITING} | Busy: X1C-1"
+            assert set(holds) == {2, 3}
+        else:
+            assert reason == "Waiting for filament: X1C-3 (needs PLA (Red)) | Busy: X1C-1"
+            assert set(holds) == {3}
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("others", ["idle", "busy", "offline"])
+    @pytest.mark.parametrize(
+        ("attr", "words"),
+        [("_plate_changer_empty", "Plate changer empty: X1C-1"), ("_no_sd_card", "No SD card or USB drive: X1C-1")],
+    )
+    async def test_a_printer_with_the_colour_that_needs_plates_or_a_card_is_all_that_is_named(
+        self, ctx, attr, words, others
+    ):
+        # X1C-1 has the red and only waits for someone to refill it or put a card
+        # in (#4039). X1C-3 is idle without the red and is not asked for it, also
+        # not next to X1C-2, which has the red too and is busy or switched off.
+        scheduler = PrintScheduler()
+        setattr(scheduler, attr, {1: "X1C-1"})
+        with patch.dict(LOADED, {} if others == "idle" else {2: "FF0000FF"}):
+            (printer_id, reason), holds, _ = await self._find(
+                ctx,
+                idle=lambda pid: others == "idle" or pid != 2,
+                connected=lambda pid: others != "offline" or pid != 2,
+                scheduler=scheduler,
+            )
+
+        assert printer_id is None
+        assert reason == words + {"idle": "", "busy": " | Busy: X1C-2", "offline": " | Offline: X1C-2"}[others]
+        assert holds == {}
+
+    @pytest.mark.asyncio
+    async def test_too_little_of_the_colour_on_a_printer_without_a_card_does_not_count(self, ctx):
+        # X1C-1 has the red but too little of it: a card alone does not let the job
+        # print there, so X1C-3 is asked for the red as next to a busy printer.
+        scheduler = PrintScheduler()
+        scheduler._no_sd_card = {1: "X1C-1"}
+        with patch.dict(LOADED, {2: "FF0000FF"}):
+            (_, reason), holds, _ = await self._find(
+                ctx,
+                idle=lambda pid: pid != 2,
+                scheduler=scheduler,
+                is_short=AsyncMock(side_effect=lambda pid: pid == 1),
+                short_is_missing=True,
+            )
+
+        assert reason == (
+            "Waiting for filament: X1C-1 (needs more filament); X1C-3 (needs PLA (Red)) | "
+            "No SD card or USB drive: X1C-1 | Busy: X1C-2"
+        )
+        assert set(holds) == {1, 3}
+
+    @pytest.mark.asyncio
     async def test_an_idle_printer_whose_last_print_failed_is_not_asked_to_load_the_colour(self, ctx):
         # "Only if the previous print succeeded" (#3965): the gate would refuse
         # X1C-2 once the colour is loaded, held back by an interlock or not.
@@ -166,7 +251,7 @@ class TestMatcher:
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
         ("attr", "words"),
-        [("_plate_changer_empty", "Plate changer empty: X1C-2"), ("_no_sd_card", "No SD card: X1C-2")],
+        [("_plate_changer_empty", "Plate changer empty: X1C-2"), ("_no_sd_card", "No SD card or USB drive: X1C-2")],
     )
     async def test_a_printer_out_of_plates_or_without_a_card_is_not_asked_for_the_colour(self, ctx, attr, words):
         # X1C-2 is idle without the colour, but takes no job until someone refills
@@ -182,7 +267,7 @@ class TestMatcher:
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
         ("attr", "words"),
-        [("_plate_changer_empty", "Plate changer empty: X1C-2"), ("_no_sd_card", "No SD card: X1C-2")],
+        [("_plate_changer_empty", "Plate changer empty: X1C-2"), ("_no_sd_card", "No SD card or USB drive: X1C-2")],
     )
     async def test_its_short_spool_is_named_next_to_the_idle_colour(self, ctx, attr, words):
         # Loaded filament first (#4020): the short spool of a printer out of plates
@@ -465,14 +550,95 @@ class TestTakingTurns:
         told = [c.kwargs["waiting_reason"] for c in waiting.await_args_list]
         assert len(told) == 2, told
 
+    @pytest.mark.asyncio
+    async def test_a_cross_model_wait_is_told_once(self, ctx):
+        # The job has a version for the P1S too, and both of those print with the red.
+        await _set(ctx, "queue_loaded_filament_first", "false")
+        item_id = await _add_item(ctx, variants=["X1C", "P1S"], filament_overrides=json.dumps([RED]))
+        async with ctx.session_maker() as db:
+            await db.execute(update(PrintQueueVariant).values(filament_overrides=json.dumps([RED])))
+            await db.commit()
+        scheduler = PrintScheduler()
+        waiting = AsyncMock()
+        reasons = []
+
+        with patch.dict(LOADED, {4: "FF0000FF", 5: "FF0000FF"}):
+            for idle_one in self.TURNS:
+                await _run(
+                    ctx, scheduler, waiting=waiting, idle=lambda pid, i=idle_one: pid == i, extra_patches=[_trays()]
+                )
+                reasons.append((await _get(ctx, item_id)).waiting_reason)
+
+        for pid in (2, 3):
+            assert (
+                f"X1C: Waiting for filament: X1C-{pid} (needs PLA (Red)) | Busy: X1C-1; P1S: Busy: P1S-4, P1S-5"
+                in reasons
+            )
+        assert "Busy: X1C-1 | Busy: P1S-4, P1S-5" in reasons
+        assert waiting.await_count == 1, reasons
+
+    @pytest.mark.asyncio
+    async def test_no_stock_is_told_once_while_the_priority_countdown_runs(self, ctx):
+        # Loaded filament first: the reason ends in "priority in N h", another N in each
+        # pass. X1C-3 is switched off with the red too, and has no plug: that part is
+        # kept, and the suffix follows it. X1C-2 stands idle in every other pass.
+        await _set(ctx, "filament_override_inventory", "true")
+        item_id = await _add_item(ctx, filament_overrides=json.dumps([RED]))
+        scheduler = PrintScheduler()
+        reasons = []
+
+        with patch(OUT_OF_STOCK, AsyncMock()) as out_of_stock, patch.dict(LOADED, {3: "FF0000FF"}):
+            for hours, idle_one in enumerate((2, None, 2, None, 2), start=20):
+                await _mode(ctx, hours=str(hours))
+                await _run(
+                    ctx,
+                    scheduler,
+                    idle=lambda pid, i=idle_one: pid == i,
+                    connected=lambda pid: pid != 3,
+                    extra_patches=[_trays(), _no_stock()],
+                )
+                reasons.append((await _get(ctx, item_id)).waiting_reason)
+
+        others = "Busy: X1C-1 | Offline, no Auto On smart plug: X1C-3"
+        wait = f"Waiting for filament: X1C-2 (needs PLA (Red){_NO_STOCK_SUFFIX}) | {others}"
+        assert reasons == [
+            f"{wait} · priority in 10 h",
+            others,
+            f"{wait} · priority in 12 h",
+            others,
+            f"{wait} · priority in 14 h",
+        ]
+        out_of_stock.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_what_was_told_is_forgotten_with_the_job(self, ctx):
+        await _set(ctx, "queue_loaded_filament_first", "false")
+        gone = await _add_item(ctx, filament_overrides=json.dumps([RED]), position=1)
+        kept = await _add_item(ctx, filament_overrides=json.dumps([RED]), position=2)
+        scheduler = PrintScheduler()
+        await _run(ctx, scheduler, idle=lambda pid: pid != 1, extra_patches=[_trays()])
+        assert set(scheduler._waiting_told) == {gone, kept}
+
+        async with ctx.session_maker() as db:
+            await db.execute(update(PrintQueueItem).where(PrintQueueItem.id == gone).values(status="cancelled"))
+            await db.commit()
+        await _run(ctx, scheduler, idle=lambda pid: pid != 1, extra_patches=[_trays()])
+
+        assert set(scheduler._waiting_told) == {kept}
+
     def test_the_ask_leaves_out_printer_names_and_busy_parts(self):
+        def asks(reason, *others):
+            return _what_wait_asks([("X1C", reason), *others])
+
         two = "Waiting for filament: X1C-2 (needs PLA (Red)) | Busy: X1C-1"
         three = "Waiting for filament: X1C-3 (needs PLA (Red)) | Busy: X1C-1, X1C-2"
         both = "Waiting for filament: X1C-3 (needs PLA (Red)); X1C-2 (needs PLA (Red))"
-        assert _what_wait_asks(two) == _what_wait_asks(three) == _what_wait_asks(both)
-        assert _what_wait_asks(two) != _what_wait_asks(two.replace("Red", "Blue"))
-        assert _what_wait_asks(two) != _what_wait_asks(f"{two} | Offline, no Auto On smart plug: X1C-4")
-        assert _what_wait_asks(f"{two} · priority in 3 h") == _what_wait_asks(f"{three} · has priority")
-        # Cross-model reasons and other asks are told as before.
-        assert _what_wait_asks(f"X1C: {two}; P1S: Busy: P1S-1") is None
-        assert _what_wait_asks("Offline, no Auto On smart plug: X1C-1") is None
+        assert asks(two) == asks(three) == asks(both)
+        assert asks(two) != asks(two.replace("Red", "Blue"))
+        assert asks(two) != asks(f"{two} | Offline, no Auto On smart plug: X1C-4")
+        # Another model that is only busy changes nothing; one that asks for something does.
+        assert asks(two, ("P1S", "Busy: P1S-4")) == asks(three, ("P1S", "Busy: P1S-5")) == asks(two)
+        assert asks(two, ("P1S", "Waiting for filament: P1S-4 (needs PLA (Red))")) != asks(two)
+        # Other asks are told as before.
+        assert asks("Offline, no Auto On smart plug: X1C-1") is None
+        assert asks("Busy: X1C-1", ("P1S", "Busy: P1S-4")) is None

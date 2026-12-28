@@ -1,0 +1,1 @@
+function e(e,t,n){if(!e.max_spools)return e.name;let r=Math.max(0,(e.spool_count??0)-+(e.id===t)),i=e.max_spools-r;return`${e.name} · ${i>0?n(`locations.slotsFree`,{free:i}):n(`locations.slotsFull`)}`}function t(e){let t=e.trim();if(t===``)return null;let n=Number(t);return Number.isInteger(n)&&n>=1&&n<=1e3?n:void 0}export{t as n,e as t};

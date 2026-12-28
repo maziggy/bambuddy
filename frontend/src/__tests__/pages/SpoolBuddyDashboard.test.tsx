@@ -1471,7 +1471,7 @@ describe('SpoolBuddyDashboard', () => {
       category: null, low_stock_threshold_pct: null, k_profiles: [], storage_location: null,
     };
 
-    it('disables "Assign to AMS" button when spool is already assigned', async () => {
+    it('offers "Assign to AMS" next to Unassign for an assigned spool, to move it (#4098)', async () => {
       const { api } = await import('../../api/client');
       vi.mocked(api.getSpoolmanSettings).mockResolvedValue({
         spoolman_enabled: 'true', spoolman_url: 'http://localhost:7912',
@@ -1492,11 +1492,8 @@ describe('SpoolBuddyDashboard', () => {
         },
       });
 
-      await waitFor(() => {
-        const btn = screen.queryByText('Assign to AMS');
-        expect(btn).toBeTruthy();
-        expect(btn).toBeDisabled();
-      });
+      await screen.findByText('inventory.unassignSpool');
+      expect(screen.getByText('Assign to AMS')).toBeEnabled();
     });
   });
 });

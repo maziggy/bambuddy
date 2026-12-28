@@ -95,6 +95,7 @@ from backend.app.utils.threemf_tools import (
     extract_nozzle_mapping_from_3mf,
     extract_project_filaments_from_3mf,
     names_carry_gcode,
+    plate_indices_in_3mf,
     printed_3mf_without_model,
     read_model_settings,
     select_plate_gcode_name,
@@ -1357,7 +1358,8 @@ async def search_archives(
         like_pattern = f"%{q}%"
         query = (
             select(PrintArchive)
-            .options(selectinload(PrintArchive.project))
+            # The creator too: the response names them, and a lazy load fails here (#4132).
+            .options(selectinload(PrintArchive.project), selectinload(PrintArchive.created_by))
             .where(
                 (
                     (PrintArchive.print_name.ilike(like_pattern))
@@ -1400,7 +1402,7 @@ async def search_archives(
     # Fetch full archive records for matched IDs (excluding soft-deleted, #1343)
     query = (
         select(PrintArchive)
-        .options(selectinload(PrintArchive.project))
+        .options(selectinload(PrintArchive.project), selectinload(PrintArchive.created_by))  # as above (#4132)
         .where(PrintArchive.id.in_(matched_ids), PrintArchive.deleted_at.is_(None))
     )
     if own_only:
@@ -5197,45 +5199,7 @@ async def get_archive_plates(
                     design_overrides = []
                     design_filament_setting_overrides = []
 
-            # Find all plate gcode files to determine available plates
-            gcode_files = [n for n in namelist if n.startswith("Metadata/plate_") and n.endswith(".gcode")]
-
-            # If no gcode is present (source-only or unsliced), fall back to plate JSON/PNG
-            plate_indices: list[int] = []
-            if gcode_files:
-                # Extract plate indices from gcode filenames
-                for gf in gcode_files:
-                    # "Metadata/plate_5.gcode" -> 5
-                    try:
-                        # Remove "Metadata/plate_" and ".gcode"
-                        plate_str = gf[15:-6]
-                        plate_indices.append(int(plate_str))
-                    except ValueError:
-                        pass  # Skip gcode file with non-numeric plate index
-            else:
-                plate_json_files = [n for n in namelist if n.startswith("Metadata/plate_") and n.endswith(".json")]
-                plate_png_files = [
-                    n
-                    for n in namelist
-                    if n.startswith("Metadata/plate_")
-                    and n.endswith(".png")
-                    and "_small" not in n
-                    and "no_light" not in n
-                ]
-                plate_name_candidates = plate_json_files + plate_png_files
-                plate_re = re.compile(r"^Metadata/plate_(\d+)\.(json|png)$")
-                seen_indices: set[int] = set()
-                for name in plate_name_candidates:
-                    match = plate_re.match(name)
-                    if match:
-                        try:
-                            index = int(match.group(1))
-                        except ValueError:
-                            continue
-                        if index in seen_indices:
-                            continue
-                        seen_indices.add(index)
-                        plate_indices.append(index)
+            plate_indices = plate_indices_in_3mf(zf, namelist)
 
             if not plate_indices:
                 # No plate metadata found

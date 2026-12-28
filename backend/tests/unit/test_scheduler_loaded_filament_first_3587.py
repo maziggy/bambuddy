@@ -1984,7 +1984,7 @@ class TestMissingForceColours:
         collected: dict[int, list[NotificationFilament]] = {}
         scheduler = PrintScheduler()
 
-        def missing_slots(pid, overrides, raw=None):
+        def missing_slots(pid, overrides, raw=None, **_):
             return [("PLA (Red)", self.RED)]
 
         with (

@@ -608,7 +608,7 @@ describe('QueueTodoLauncher refused refill and the missing-filament question (#3
       }],
     });
 
-    expect(await screen.findByText('Insert an SD card')).toBeInTheDocument();
+    expect(await screen.findByText('Insert an SD card or USB drive')).toBeInTheDocument();
     expect(screen.getByText('Benchy')).toBeInTheDocument();
   });
 

@@ -49,7 +49,7 @@ class TestModelJobOnAPrinterThatCannotTakeIt:
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
         ("attr", "words"),
-        [("_plate_changer_empty", "Plate changer empty: X1C-3"), ("_no_sd_card", "No SD card: X1C-3")],
+        [("_plate_changer_empty", "Plate changer empty: X1C-3"), ("_no_sd_card", "No SD card or USB drive: X1C-3")],
         ids=["plate-changer-empty", "no-sd-card"],
     )
     async def test_its_short_spool_is_named_with_its_hold(self, ctx, attr, words):

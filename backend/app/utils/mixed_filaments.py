@@ -36,6 +36,10 @@ logger = logging.getLogger(__name__)
 _SLICE_INFO = "Metadata/slice_info.config"
 _PROJECT_SETTINGS = "Metadata/project_settings.config"
 
+# Bambu Studio's MAX_PHYSICAL_FILAMENT_COUNT. An H3C or H2D hangs at the start of
+# a print with a longer mapping (#4089).
+MAX_AMS_MAPPING_LENGTH = 32
+
 
 # Reading a member can fail in more ways than a missing file: a corrupt deflate
 # stream (zlib.error), an encrypted member (RuntimeError), an unsupported
@@ -204,7 +208,7 @@ def extract_mixed_filaments_from_3mf(zf: zipfile.ZipFile, plate_id: int | None =
 def project_slot_count(zf: zipfile.ZipFile) -> int | None:
     """How many filament slots the project has, physical and mixed together.
 
-    Bambu Studio's print command carries one mapping entry per project slot.
+    Bambu Studio's print command carries one mapping entry per project slot, up to 32.
     Read from ``filament_colour`` (one color per slot), else from the length of
     the first plate's ``filament_maps``; None when the file gives neither.
     """
@@ -223,15 +227,19 @@ def project_slot_count(zf: zipfile.ZipFile) -> int | None:
 
 
 def pad_mapping_for_mixed_slots(mapping: list, slot_count: int) -> list:
-    """Extend a flat AMS mapping with -1 up to ``slot_count``; never shorten it.
+    """Extend a flat AMS mapping with -1 up to ``slot_count``, at most 32 entries.
 
     Bambu Studio sends -1 for every mixed slot (captured from a P3C print, 31
     entries for 5 physical slots and 26 mixes), and the MQTT command builder
     turns each -1 into ``{ams_id: 255, slot_id: 255}``, as Studio does.
+    A longer mapping is cut to 32 only if every entry after that is -1 (#4089).
     """
-    if len(mapping) >= slot_count:
+    if len(mapping) > MAX_AMS_MAPPING_LENGTH and all(slot == -1 for slot in mapping[MAX_AMS_MAPPING_LENGTH:]):
+        return mapping[:MAX_AMS_MAPPING_LENGTH]
+    target = min(slot_count, MAX_AMS_MAPPING_LENGTH)
+    if len(mapping) >= target:
         return mapping
-    return [*mapping, *([-1] * (slot_count - len(mapping)))]
+    return [*mapping, *([-1] * (target - len(mapping)))]
 
 
 def _is_sliced(zf: zipfile.ZipFile) -> bool:

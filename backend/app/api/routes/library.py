@@ -177,6 +177,7 @@ from backend.app.utils.threemf_tools import (
     extract_nozzle_mapping_from_3mf,
     extract_project_filaments_from_3mf,
     is_unsliced_3mf,
+    plate_indices_in_3mf,
     printed_3mf_without_model,
     process_slots_in_config,
     read_model_settings,
@@ -3721,43 +3722,7 @@ async def get_library_file_plates(
                     design_overrides = []
                     design_filament_setting_overrides = []
 
-            # Find all plate gcode files to determine available plates
-            gcode_files = [n for n in namelist if n.startswith("Metadata/plate_") and n.endswith(".gcode")]
-
-            # If no gcode is present (source-only or unsliced), fall back to plate JSON/PNG
-            plate_indices: list[int] = []
-            if gcode_files:
-                # Extract plate indices from gcode filenames
-                for gf in gcode_files:
-                    try:
-                        plate_str = gf[15:-6]  # Remove "Metadata/plate_" and ".gcode"
-                        plate_indices.append(int(plate_str))
-                    except ValueError:
-                        pass  # Skip gcode file with non-numeric plate index
-            else:
-                plate_json_files = [n for n in namelist if n.startswith("Metadata/plate_") and n.endswith(".json")]
-                plate_png_files = [
-                    n
-                    for n in namelist
-                    if n.startswith("Metadata/plate_")
-                    and n.endswith(".png")
-                    and "_small" not in n
-                    and "no_light" not in n
-                ]
-                plate_name_candidates = plate_json_files + plate_png_files
-                plate_re = re.compile(r"^Metadata/plate_(\d+)\.(json|png)$")
-                seen_indices: set[int] = set()
-                for name in plate_name_candidates:
-                    match = plate_re.match(name)
-                    if match:
-                        try:
-                            index = int(match.group(1))
-                        except ValueError:
-                            continue
-                        if index in seen_indices:
-                            continue
-                        seen_indices.add(index)
-                        plate_indices.append(index)
+            plate_indices = plate_indices_in_3mf(zf, namelist)
 
             if not plate_indices:
                 # No plate metadata found
@@ -5991,23 +5956,31 @@ def split_slice_by_plate(
     Usually one, the request as it came, with ``plate_of`` ``None``. With
     ``one_file_per_plate`` on a multi-plate 3MF sliced as a whole (``plate=0``)
     it is one per plate, each named "<name> - plate N", asking for that plate
-    alone, with ``plate_of`` ``(N, plates in the source)`` (#2818). An empty
+    alone, with ``plate_of`` ``(N, plates in the source)`` (#2818). A plate the
+    source names gets its name too, "<name> - plate N - <plate name>" (#4146):
+    the number stays first, so the files sort in plate order. An empty
     plate is skipped: the slicer refuses it, and there is nothing to print.
     A source with a single plate, or that is not a 3MF, stays the one slice it was.
     """
     if request.plate != 0 or not request.one_file_per_plate or not model_filename.lower().endswith(".3mf"):
         return [(model_filename, request, None)]
 
-    from backend.app.services.slicer_3mf_convert import count_plates_in_3mf, plates_with_objects_in_3mf
+    from backend.app.services.slicer_3mf_convert import (
+        count_plates_in_3mf,
+        plate_names_in_3mf,
+        plates_with_objects_in_3mf,
+    )
 
     plate_count = count_plates_in_3mf(model_bytes)
     plates = plates_with_objects_in_3mf(model_bytes)
     if plate_count <= 1 or not plates:
         return [(model_filename, request, None)]
     stem, ext = model_filename.rsplit(".", 1)
+    names = plate_names_in_3mf(model_bytes)
     return [
         (
-            f"{stem} - plate {plate}.{ext}",
+            # Reduced to a safe file name where it is stored (slice_and_persist).
+            f"{stem} - plate {plate}{f' - {names[plate]}' if plate in names else ''}.{ext}",
             request.model_copy(update={"plate": plate, "one_file_per_plate": False}),
             (plate, plate_count),
         )

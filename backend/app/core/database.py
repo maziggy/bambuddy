@@ -5513,6 +5513,7 @@ async def _run_migrations(conn):
         """,
     )
     await _safe_execute(conn, "ALTER TABLE locations ADD COLUMN name_key VARCHAR(255)")
+    await _safe_execute(conn, "ALTER TABLE locations ADD COLUMN max_spools INTEGER")
     await _safe_execute(conn, "CREATE UNIQUE INDEX IF NOT EXISTS ix_locations_name_key ON locations (name_key)")
     await _safe_execute(conn, "ALTER TABLE spool ADD COLUMN location_id INTEGER REFERENCES locations(id)")
     await _safe_execute(conn, "CREATE INDEX IF NOT EXISTS ix_spool_location_id ON spool (location_id)")
@@ -6054,6 +6055,23 @@ async def _run_migrations(conn):
         await conn.execute(
             text("UPDATE printers SET camera_light_auto = :off WHERE camera_light_auto IS NULL"), {"off": False}
         )
+    # Migration: which camera AI failure detection reads on a printer with two
+    # (#3870). Nullable (None = chamber), so no backfill.
+    await _safe_execute(conn, "ALTER TABLE printers ADD COLUMN detection_camera VARCHAR(16)")
+    # Migration: keep that camera live during prints (#3870). Off by default,
+    # so no printer's view changes on upgrade; backfilled as camera_light_auto.
+    await _safe_execute(conn, "ALTER TABLE printers ADD COLUMN detection_camera_at_print_start BOOLEAN DEFAULT FALSE")
+    async with conn.begin_nested():
+        await conn.execute(
+            text(
+                "UPDATE printers SET detection_camera_at_print_start = :off "
+                "WHERE detection_camera_at_print_start IS NULL"
+            ),
+            {"off": False},
+        )
+    # Migration: the plate check's BirdsEye detection area (#3870). Nullable
+    # (None = no area), so no backfill; the four ROI columns stay the chamber's.
+    await _safe_execute(conn, "ALTER TABLE printers ADD COLUMN plate_detection_roi_birdseye JSON")
     # Migration: optional per-printer WLED preset configuration (#1528).
     await _safe_execute(conn, "ALTER TABLE printers ADD COLUMN wled_config JSON")
 
@@ -6381,6 +6399,11 @@ async def _run_migrations(conn):
     # (JSON), no default: a pipeline without one lets Bambuddy pick, as before.
     await _safe_execute(conn, "ALTER TABLE slicer_pipelines ADD COLUMN filament_map_json TEXT")
 
+    # Migration: the weight from which the SpoolBuddy dashboard searches for a
+    # tag (#4078). NOT NULL with the model's server default, identical DDL on
+    # SQLite and Postgres; existing devices keep the 20 g it was fixed at.
+    await _safe_execute(conn, "ALTER TABLE spoolbuddy_devices ADD COLUMN scan_start_weight INTEGER NOT NULL DEFAULT 20")
+
     await _backfill_archive_run_photos(conn)
     await _migrate_h3c_queue_tray_ids(conn)
 
@@ -6630,6 +6653,7 @@ _PG_COLUMNS_SET_FROM_MODEL = (
     ("print_queue", "preheat_override"),
     ("print_queue", "skip_filament_check"),
     ("printers", "camera_light_auto"),
+    ("printers", "detection_camera_at_print_start"),
     ("smart_plugs", "auto_off_after_drying"),
     ("smart_plugs", "controls_printer_power"),
     ("smart_plugs", "off_delay_after_drying_minutes"),

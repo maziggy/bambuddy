@@ -1,0 +1,56 @@
+name: Windows-Abnahme 1.2.8.8 / Windows acceptance 1.2.8.8
+
+on:
+  push:
+    branches:
+      - test/windows-abnahme-510
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: windows-acceptance-510
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Windows (${{ matrix.scenario }})
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [fresh, upgrade-rollback]
+    steps:
+      - name: Checkout test script
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Download exact release artifacts
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SCENARIO: ${{ matrix.scenario }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/52256151198" | ConvertFrom-Json
+          if ($run.head_sha -ne 'e07f7af1a4bae7488dad676c7ff14e9135f37fdb' -or
+              $run.path -ne '.github/workflows/windows-installer.yml' -or
+              $run.display_title -ne 'build v1.2.8.8' -or $run.conclusion -ne 'success') {
+            throw 'Unexpected installer build provenance'
+          }
+          $assets = Join-Path $env:RUNNER_TEMP 'printops-1288-assets'
+          gh run download 52256151198 --repo $env:GITHUB_REPOSITORY --name printops-windows-installer-release --dir $assets
+          if ($env:SCENARIO -eq 'upgrade-rollback') {
+            gh release download v1.2.8.7 --repo $env:GITHUB_REPOSITORY --pattern printops-1.2.8.7-windows-x64-setup-unsigned.exe --dir $assets
+          }
+
+      - name: Verify install, service and data
+        shell: pwsh
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+        run: |
+          & ./installers/windows/tests/release-acceptance-1288.ps1 -Scenario $env:SCENARIO

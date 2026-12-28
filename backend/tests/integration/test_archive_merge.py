@@ -603,6 +603,24 @@ async def test_the_survivor_reads_the_gcode_of_the_file_it_takes_over(async_clie
     assert archive.gcode_hash not in (None, NO_GCODE)
 
 
+async def test_the_survivor_reads_where_its_filament_goes_from_the_file_it_takes_over(
+    async_client, db_session, files, dupes
+):
+    """#3781: unread again, so the background fill reads the new file."""
+    from backend.app.services.archive_filament_breakdown import NO_BREAKDOWN
+
+    (dupes.x_dir / "file.3mf").unlink()
+    survivor = await db_session.get(PrintArchive, dupes.x)
+    survivor.plate_breakdowns = NO_BREAKDOWN  # read while its file was missing
+    await db_session.commit()
+
+    await async_client.post("/api/v1/archives/merge", json={"survivor_ids": [dupes.x]})
+
+    archive = await _row(db_session, PrintArchive, dupes.x)
+    assert (files / archive.file_path).is_file()
+    assert archive.plate_breakdowns is None
+
+
 async def test_a_copy_that_fails_leaves_no_partial_file(files):
     from backend.app.services.archive_merge import _Files
 

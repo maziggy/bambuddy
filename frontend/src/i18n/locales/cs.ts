@@ -5955,6 +5955,22 @@ export default {
     tagValue: 'Tag: {{tag}}',
   },
 
+  storage: {
+    subtitle: '{{placed}} z {{total}} cívek je v místě uložení',
+    searchPlaceholder: 'Hledat cívky nebo místa uložení...',
+    filterAlerts: 'Jen upozornění senzorů',
+    filterFree: 'Jen s volnými pozicemi',
+    unassigned: 'Bez místa uložení',
+    freeSlot: 'Volné',
+    emptyBox: 'Zatím zde nejsou žádné cívky',
+    noLocations: 'Zatím žádná místa uložení. Vytvořte svou první polici nebo sušicí box.',
+    noMatches: 'Těmto filtrům neodpovídá žádné místo uložení',
+    remaining: 'zbývá {{percent}} %',
+    moved: 'Cívka přesunuta',
+    moveFailed: 'Přesunutí cívky selhalo',
+    moveTo: 'Přesunout do…',
+    moveAria: 'Přesunout cívku {{id}} do jiného místa uložení',
+  },
   locations: {
     title: 'Místa uložení',
     subtitle: 'Spravujte police, zásuvky a další fyzická místa pro uložení cívek',
@@ -5966,6 +5982,13 @@ export default {
     sensors: 'Senzory',
     empty: 'Zatím žádná místa uložení. Vytvořte svou první polici nebo zásuvku.',
     manage: 'Umístění',
+    maxSpools: 'Max. cívek',
+    maxSpoolsPlaceholder: 'Bez limitu',
+    maxSpoolsHint: 'Volitelné. Kolik cívek se sem vejde; přehled uložení zobrazuje volné pozice.',
+    maxSpoolsInvalid: 'Max. cívek musí být celé číslo od 1 do 1000',
+    slotsFree: 'volno: {{free}}',
+    slotsFull: 'plno',
+    overLimit: 'O {{count}} více, než dovoluje limit',
     createPlaceholder: 'např. Police A, Zásuvka 1',
     nameRequired: 'Název umístění je povinný',
     created: 'Umístění vytvořeno',
@@ -5984,6 +6007,8 @@ export default {
 
   // Inventory
   inventory: {
+    tabInventory: 'Sklad',
+    tabStorage: 'Uložení',
     title: 'Sklad cívek',
     subtitle: 'Spravujte své cívky',
     addToInventory: 'Přidat do skladu',
@@ -6329,6 +6354,7 @@ export default {
     // dropdown header. `storageLocationNone` is new (the "no location set"
     // group, mirrors `categoryNone`).
     storageLocationNone: 'Bez místa uložení',
+    openLocation: 'Otevřít {{name}} v místech uložení',
     lowStockThresholdOverride: 'Práh nízké zásoby (tato cívka)',
     lowStockThresholdOverrideHelp: 'Ponechte prázdné pro použití globálního prahu ({{global}} %).',
     // Optional nozzle temperature range, filled in from the slicer preset (#3769)

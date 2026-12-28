@@ -10367,7 +10367,7 @@ export default {
       restoreFile: "Przywróć plik z kosza",
       loadFilamentOn: "Załaduj filament do",
       plateChangerEmpty: "Zmieniarka płyt pusta",
-      noSdCard: "Włóż kartę SD",
+      noSdCard: "Włóż kartę SD lub pendrive USB",
       replaceSpool: "Wymień szpulę",
       replaceSpoolOn: "Wymień szpulę w",
     },

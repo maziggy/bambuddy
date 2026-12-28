@@ -59,16 +59,15 @@ function loadedValues(rows: AvailableFilament[]): string[] {
 }
 
 /** The loaded row an override without a variant stands for: among the rows of its type
- *  and colour the one with its colour name, else the first (#4093). A fresh pick of a
+ *  and colour the one with its colour name (#4093); `findStoredMatch` takes the rest. A fresh pick of a
  *  row without a spool name has none, and a saved one the name of its hex. */
 function findLoadedRow(rows: AvailableFilament[], override: FilamentOverrideEntry): AvailableFilament | undefined {
   const same = rows.filter((f) => `${f.type}|${f.color}` === `${override.type}|${override.color}`);
-  const named = same.find((f) =>
+  return same.find((f) =>
     override.colorName
       ? (ownColorName(f) ?? getColorName(f.color, f.tray_sub_brands, f.tray_info_idx)) === override.colorName
       : ownColorName(f) === null,
   );
-  return named ?? same[0];
 }
 
 interface FilamentOverrideProps {

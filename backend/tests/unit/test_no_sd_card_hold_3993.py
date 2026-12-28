@@ -3,7 +3,7 @@
 Measured: a P1S without its card refused every upload with 550, and an H2D
 (internal eMMC or not) with 553. The queue sent job after job there anyway,
 each spending its retries, and the 550 was described as a Bambuddy-side
-problem. Now such a printer is held with "No SD card: <printer>", shows in the
+problem. Now such a printer is held with "No SD card or USB drive: <printer>", shows in the
 To do list, and a refused upload says the card is missing. The A1 and A1 mini
 have no slot and a printer that never reported one is unchanged (#2780).
 """
@@ -108,7 +108,7 @@ class TestPinnedItem:
 
         launched.assert_not_called()
         row = await _item(ctx, item_id)
-        assert (row.status, row.waiting_reason) == ("pending", "No SD card: P1S-01")
+        assert (row.status, row.waiting_reason) == ("pending", "No SD card or USB drive: P1S-01")
 
     @pytest.mark.asyncio
     async def test_the_card_back_releases_it(self, ctx):
@@ -163,7 +163,7 @@ class TestModelBasedItem:
 
         launched.assert_not_called()
         reason = (await _item(ctx, item_id)).waiting_reason or ""
-        assert "No SD card: X1C-01" in reason
+        assert "No SD card or USB drive: X1C-01" in reason
         assert "Busy" not in reason
 
 
@@ -202,5 +202,5 @@ class TestForcedColour:
                     )
 
             assert printer is None
-            assert reason == "No SD card: P1S-5"
+            assert reason == "No SD card or USB drive: P1S-5"
             assert holds == {}

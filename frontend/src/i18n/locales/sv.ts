@@ -5979,6 +5979,22 @@ errors: {
     tagValue: 'Tagg: {{tag}}',
   },
 
+  storage: {
+    subtitle: '{{placed}} av {{total}} spolar ligger på en förvaringsplats',
+    searchPlaceholder: 'Sök spolar eller platser...',
+    filterAlerts: 'Endast sensorlarm',
+    filterFree: 'Endast med lediga platser',
+    unassigned: 'Ingen plats',
+    freeSlot: 'Ledig',
+    emptyBox: 'Inga spolar här ännu',
+    noLocations: 'Inga förvaringsplatser ännu. Skapa din första hylla eller torklåda för att komma igång.',
+    noMatches: 'Ingen plats matchar dessa filter',
+    remaining: '{{percent}}% kvar',
+    moved: 'Spolen flyttad',
+    moveFailed: 'Det gick inte att flytta spolen',
+    moveTo: 'Flytta till…',
+    moveAria: 'Flytta spole {{id}} till en annan plats',
+  },
   locations: {
     title: 'Lagringsplatser',
     subtitle: 'Hantera hyllor, lådor och andra fysiska lagringsplatser för dina rullar',
@@ -5990,6 +6006,13 @@ errors: {
     sensors: 'Sensorer',
     empty: 'Inga lagringsplatser än. Skapa din första hylla eller låda.',
     manage: 'Platser',
+    maxSpools: 'Max antal spolar',
+    maxSpoolsPlaceholder: 'Ingen gräns',
+    maxSpoolsHint: 'Valfritt. Hur många spolar som ryms här; förvaringsöversikten visar lediga platser.',
+    maxSpoolsInvalid: 'Max antal spolar måste vara ett heltal från 1 till 1000',
+    slotsFree: '{{free}} lediga',
+    slotsFull: 'fullt',
+    overLimit: '{{count}} fler än gränsen tillåter',
     createPlaceholder: 't.ex. Hylla A, Låda 1',
     nameRequired: 'Platsnamn krävs',
     created: 'Plats skapad',
@@ -6008,6 +6031,8 @@ errors: {
 
   // Inventory
   inventory: {
+    tabInventory: 'Lager',
+    tabStorage: 'Förvaring',
     title: 'Rullinventarium',
     subtitle: 'Hantera dina rullar',
     addToInventory: 'Lägg till i inventariet',
@@ -6353,6 +6378,7 @@ errors: {
     // dropdown header. `storageLocationNone` is new (the "no location set"
     // group, mirrors `categoryNone`).
     storageLocationNone: 'Ingen lagringsplats inställd',
+    openLocation: 'Öppna {{name}} i lagerplatserna',
     lowStockThresholdOverride: 'Lågt lagertröskelvärde (denna rulle)',
     lowStockThresholdOverrideHelp: 'Lämna tomt för att använda det globala tröskelvärdet ({{global}}%).',
     nozzleTemp: 'Munstyckstemperatur',
@@ -10388,7 +10414,7 @@ errors: {
       restoreFile: "Återställ filen från papperskorgen",
       loadFilamentOn: "Ladda filament i",
       plateChangerEmpty: "Plattbytaren är tom",
-      noSdCard: "Sätt i ett SD-kort",
+      noSdCard: "Sätt i ett SD-kort eller ett USB-minne",
       replaceSpool: "Byt spole",
       replaceSpoolOn: "Byt spole i",
     },

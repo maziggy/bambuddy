@@ -2653,6 +2653,41 @@ class TestOneFilePerPlate:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    async def test_a_named_plate_keeps_its_name(self, async_client: AsyncClient, db_session, slice_test_setup):
+        """#4146: the plate's own name follows its number; an unnamed plate has the number only."""
+        file_id = await self._library_source(db_session, slice_test_setup, plate_count=3)
+        row = await db_session.get(LibraryFile, file_id)
+        path = slice_test_setup["tmp_path"] / row.file_path
+        source = path.read_bytes()
+        out = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(source)) as zin, zipfile.ZipFile(out, "w") as zout:
+            for item in zin.infolist():
+                data = zin.read(item.filename)
+                if item.filename == "Metadata/model_settings.config":
+                    text = data.decode()
+                    for plate, name in ((1, "Left rail"), (3, "Back/Front")):
+                        tag = f'<metadata key="plater_id" value="{plate}"/>'
+                        text = text.replace(tag, f'{tag}<metadata key="plater_name" value="{name}"/>')
+                    data = text.encode()
+                zout.writestr(item, data)
+        path.write_bytes(out.getvalue())
+        self._sidecar([])
+
+        final = await self._slice(
+            async_client, file_id, self._request(slice_test_setup, plate=0, one_file_per_plate=True)
+        )
+
+        assert final["status"] == "completed", final
+        names = [(await db_session.get(LibraryFile, made)).filename for made in final["result"]["library_file_ids"]]
+        # A "/" in a plate name is not a folder: it is replaced like any unsafe character.
+        assert names == [
+            "Multi - plate 1 - Left rail.gcode.3mf",
+            "Multi - plate 2.gcode.3mf",
+            "Multi - plate 3 - Back-Front.gcode.3mf",
+        ]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     async def test_each_file_holds_only_its_own_plate(self, async_client: AsyncClient, db_session, slice_test_setup):
         file_id = await self._library_source(db_session, slice_test_setup, plate_count=2)
         self._sidecar([])

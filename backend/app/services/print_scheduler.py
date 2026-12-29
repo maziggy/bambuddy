@@ -14,6 +14,7 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence, Se
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import cast
 
 from fastapi import HTTPException
@@ -1135,7 +1136,7 @@ def _is_unmatched_hold_reason(reason: str | None, printer_name: str = "") -> boo
     return bool(name) and reason.startswith(f"{name}{_UNMATCHED_HOLD_VERB}")
 
 
-def _filament_overrides_of(item: PrintQueueItem) -> list:
+def _filament_overrides_of(item: "PrintQueueItem | PrintQueueVariant") -> list:
     """The item's stored filament overrides, or an empty list when there are none or they don't parse."""
     try:
         overrides = json.loads(item.filament_overrides) if item.filament_overrides else []
@@ -1344,6 +1345,13 @@ def _one_spelling(name: str) -> str:
     return _PAREN_COLOUR_RE.sub(lambda m: f"{m[1].upper()} {m[2]}", name, count=1)
 
 
+def _asks_for(text: str, name: str, models: tuple[str, ...]) -> bool:
+    """Whether a filament ask names *name*, whatever its model label, nozzle or hotend (#3967)."""
+    for model in models:
+        text = text.removeprefix(f"{model}: ")
+    return text == name or text.startswith(f"{name} (")
+
+
 def _wait_asks(
     reason: str | None, models: tuple[str, ...] = (), job: str = "", on: str | None = None
 ) -> set[tuple[str, str]]:
@@ -1404,10 +1412,10 @@ def _wait_asks(
 
 
 def _item_models(item: PrintQueueItem) -> tuple[str, ...]:
-    """The models an unpinned job may print on: its own and its versions' (#671)."""
+    """The models an unpinned job may print on: its own, the added ones (#2590) and its versions' (#671)."""
     # Only when loaded: the queue pass loads them, and a lazy load would raise.
     variants = vars(item).get("variants") or ()
-    return tuple(sorted({m for m in (item.target_model, *(v.target_model for v in variants)) if m}))
+    return tuple(sorted({m for m in (item.target_model, *item.extra_models, *(v.target_model for v in variants)) if m}))
 
 
 def _notice_scope(item: PrintQueueItem) -> _NoticeScope:
@@ -1646,7 +1654,7 @@ class _WaitNotices:
                 self._held.setdefault(item_id, set()).update(keys)
 
 
-def _forced_override_requirements(item: PrintQueueItem) -> list[dict]:
+def _forced_override_requirements(item: "PrintQueueItem | PrintQueueVariant") -> list[dict]:
     """The item's force_color_match overrides as filament requirements (#3280).
 
     What ``_build_override_direct_mapping`` matches when the 3MF cannot be
@@ -2778,6 +2786,10 @@ class PrintScheduler:
         # its printer's trays and the spools assigned there. A carried hold
         # whose inputs changed is read again rather than carried.
         self._hold_states: dict[int, tuple] = {}
+        # The filaments a staged job needs that a printer has loaded, with the
+        # trays and job columns they were read from (#3967), by job and by
+        # printer, file and plate.
+        self._staged_loaded: dict[int, dict[tuple, tuple[tuple, frozenset[str]]]] = {}
         self._wake_failure_cooloff = 600  # seconds
         # Printers whose last upload never reached them, mapped to the monotonic
         # time they may be dispatched to again (#3210). Same expire-on-read shape
@@ -3259,6 +3271,28 @@ class PrintScheduler:
         for printer_id, (target_model, filaments) in model_holds.items():
             self._record_hold(item_id, printer_id, target_model, filaments)
 
+    def _tray_state(self, printer_id: int) -> tuple | None:
+        """The filaments a printer reports, with the rack hotend each tray feeds; None while it reports none."""
+        status = printer_manager.get_status(printer_id)
+        loaded = self._build_loaded_filaments(status) if status is not None else []
+        if not loaded:
+            return None
+        return tuple(
+            sorted(
+                (
+                    f["global_tray_id"],
+                    f["type"],
+                    f["color"],
+                    f.get("tray_info_idx"),
+                    f.get("extruder_id"),
+                    # The rack hotend the tray feeds (#3883): a hotend
+                    # swapped since the hold was written reads it again.
+                    f.get("rack_hotend"),
+                )
+                for f in loaded
+            )
+        )
+
     async def _hold_state(self, db: AsyncSession, item: PrintQueueItem) -> tuple:
         """What a staged job's filament hold depends on (#3968).
 
@@ -3276,24 +3310,7 @@ class PrintScheduler:
         internal: tuple = ()
         spoolman: tuple = ()
         if (printer_id := item.printer_id) is not None:
-            status = printer_manager.get_status(printer_id)
-            loaded = self._build_loaded_filaments(status) if status is not None else []
-            if loaded:
-                trays = tuple(
-                    sorted(
-                        (
-                            f["global_tray_id"],
-                            f["type"],
-                            f["color"],
-                            f.get("tray_info_idx"),
-                            f.get("extruder_id"),
-                            # The rack hotend the tray feeds (#3883): a hotend
-                            # swapped since the hold was written reads it again.
-                            f.get("rack_hotend"),
-                        )
-                        for f in loaded
-                    )
-                )
+            trays = self._tray_state(printer_id)
             internal = tuple(
                 sorted(
                     tuple(row)
@@ -3621,6 +3638,7 @@ class PrintScheduler:
             await self._load_wait_notices(db)
             await self._prune_wait_notices(db, pending_ids | set(self._inflight))
             await self._release_loaded_staged_waits(db, items)
+            await self._release_restocked_waits(db, items)
             # Whom each job's waits were told for, and its reason, before this pass assigns printers.
             reasons_before = {i.id: (_notice_scope(i), i.waiting_reason) for i in items}
 
@@ -6758,6 +6776,13 @@ class PrintScheduler:
             return False
         stock = stock_in(entries, o_type, color, tray_info_idx)
         return stock is not None and stock[0] == 0
+
+    async def _has_stock(self, db: AsyncSession, o_type: str, color: str, tray_info_idx: str) -> bool:
+        """True when the inventory has a spool of this filament. Unknown is not "yes" either (#3967)."""
+        if not self._inventory_hints or (entries := await self._stock_entries(db)) is None:
+            return False
+        stock = stock_in(entries, o_type, color, tray_info_idx)
+        return stock is not None and stock[0] > 0
 
     @staticmethod
     def _is_busy_only(waiting_reason: str) -> bool:
@@ -12791,6 +12816,29 @@ class PrintScheduler:
                 logger.warning("Could not read which jobs that left the queue started: %s", e)
         self._wait_notices.prune(pending_ids, printed)
 
+    async def _release_restocked_waits(self, db: AsyncSession, items: list[PrintQueueItem]) -> None:
+        """Let every job go of "none left in inventory" for a filament the inventory has again (#3967).
+
+        A staged job keeps its reason, and a busy printer hides another job's, so
+        the reason cannot say that the filament was bought in between. Only
+        forced colours are ever marked, so the overrides name them all.
+        """
+        back: set[_NoticeKey] = set()
+        for item in items:
+            stock_keys = {key for key in self._wait_notices.held_by(item.id) if key[1] == _STOCK} - back
+            if not stock_keys:
+                continue
+            sources = [item, *(vars(item).get("variants") or ())]
+            for override in (o for source in sources for o in _forced_override_requirements(source)):
+                name = _one_spelling(_describe_filament(override, "nozzle_id"))
+                keys = {key for key in stock_keys if _asks_for(key[2], name, _item_models(item))}
+                if keys and await self._has_stock(
+                    db, override["type"] or "", override["color"] or "", override["tray_info_idx"] or ""
+                ):
+                    back |= keys
+        if back:
+            self._wait_notices.release(back)
+
     async def _release_loaded_staged_waits(self, db: AsyncSession, items: list[PrintQueueItem]) -> None:
         """Let staged jobs go of a missing filament that is loaded by now (#3967).
 
@@ -12800,11 +12848,15 @@ class PrintScheduler:
         in a pass that sees it loaded. Once it was there, the filament running
         out again is new for the next job, and so is the inventory having none.
         """
+        self._staged_loaded = {i.id: self._staged_loaded[i.id] for i in items if i.id in self._staged_loaded}
+        printers: dict[tuple[str, str | None], list[Printer]] = {}
         for item in items:
             if not item.manual_start or item.skip_filament_check or not self._wait_notices.held_by(item.id):
                 continue
             try:
-                loaded = await self._staged_filaments_loaded(db, item)
+                # A failed read must not take the pass's transaction with it.
+                async with db.begin_nested():
+                    loaded = await self._staged_filaments_loaded(db, item, printers)
             except Exception as e:
                 # Read as not loaded: what was told stays told.
                 logger.warning("Could not read whether queue item %s has its filament by now: %s", item.id, e)
@@ -12816,32 +12868,79 @@ class PrintScheduler:
             asks |= {(_STOCK, _one_spelling(name)) for name in loaded}
             self._wait_notices.release({(scope, kind, text) for kind, text in asks})
 
-    async def _staged_filaments_loaded(self, db: AsyncSession, item: PrintQueueItem) -> set[str]:
-        """The filaments a job's unmatched-filament hold names that a printer it may take has loaded now."""
+    async def _staged_filaments_loaded(
+        self,
+        db: AsyncSession,
+        item: PrintQueueItem,
+        printers_by_model: dict[tuple[str, str | None], list[Printer]],
+    ) -> set[str]:
+        """The filaments a job's unmatched-filament hold names that a printer it may take has loaded now.
+
+        For a job with versions for several models, each printer is asked with
+        the version it would print. *printers_by_model* is filled for the pass.
+        """
         reason = item.waiting_reason or ""
+        held_name = ""
+        asked: list[tuple[Printer, PrintQueueItem]] = []
         if item.printer_id:
             printer = await self._get_printer(db, item.printer_id)
-            printers = [printer] if printer is not None else []
-        else:
-            printers = await self._printers_for_model(db, item.target_model or "", item.target_location)
-        held_name = (printers[0].name or "") if item.printer_id and printers else ""
+            if printer is not None:
+                held_name = printer.name or ""
+                asked = [(printer, item)]
         if not _is_unmatched_hold_reason(reason, held_name):
             return set()
+        if not item.printer_id:
+            for candidate in _candidates_for(item):
+                key = (candidate.target_model or "", item.target_location)
+                if key not in printers_by_model:
+                    printers_by_model[key] = await self._printers_for_model(db, *key)
+                version = item
+                if candidate.variant is not None:
+                    # A stand-in: the staged job's own row must not change.
+                    columns = {c.key: getattr(item, c.key) for c in PrintQueueItem.__table__.columns}
+                    version = cast(PrintQueueItem, SimpleNamespace(**columns))
+                    self._resolve_variant(version, candidate)
+                asked += [(printer, version) for printer in printers_by_model[key]]
         wanted = reason.removeprefix(f"{held_name.strip()}{_UNMATCHED_HOLD_VERB}").removeprefix(_UNMATCHED_HOLD_PREFIX)
         named = {name.removesuffix(_NO_STOCK_SUFFIX) for name in wanted.split(", ")}
         loaded: set[str] = set()
-        for printer in printers:
-            status = printer_manager.get_status(printer.id)
-            # No tray reported says nothing of what is loaded.
-            if status is None or not self._build_loaded_filaments(status):
-                continue
-            mapping = await self._compute_ams_mapping_for_printer(db, printer.id, item)
-            required = await self._unmatched_requirements(db, item, printer.id, [])
-            missing = await self._unmatched_requirements(db, item, printer.id, mapping)
-            loaded |= {_describe_filament(r, "nozzle_id") for r in required} - {
-                _describe_filament(r, "nozzle_id") for r in missing
-            }
+        for printer, version in asked:
+            loaded |= await self._loaded_for(db, version, printer.id)
         return named & loaded
+
+    async def _loaded_for(self, db: AsyncSession, item: PrintQueueItem, printer_id: int) -> frozenset[str]:
+        """The filaments ``item`` needs that a printer has loaded, read again only when its trays or the job changed.
+
+        A staged job can wait for days, and the answer takes a match and the
+        file's requirements.
+        """
+        trays = self._tray_state(printer_id)
+        if trays is None:
+            # No tray reported says nothing of what is loaded.
+            return frozenset()
+        status = printer_manager.get_status(printer_id)
+        state = (
+            trays,
+            bool(getattr(getattr(status, "fila_switch", None), "installed", False)),
+            item.archive_id,
+            item.library_file_id,
+            item.plate_id,
+            item.filament_overrides,
+            await self._creator_filament_scope(db, item.created_by_id),
+        )
+        known = self._staged_loaded.setdefault(item.id, {})
+        # By file too: two versions of a job can be for one model.
+        key = (printer_id, item.library_file_id, item.plate_id)
+        if key in known and known[key][0] == state:
+            return known[key][1]
+        mapping = await self._compute_ams_mapping_for_printer(db, printer_id, item)
+        required = await self._unmatched_requirements(db, item, printer_id, [])
+        missing = await self._unmatched_requirements(db, item, printer_id, mapping)
+        loaded = frozenset(_describe_filament(r, "nozzle_id") for r in required) - {
+            _describe_filament(r, "nozzle_id") for r in missing
+        }
+        known[key] = (state, loaded)
+        return loaded
 
     async def _load_wait_notices(self, db: AsyncSession) -> None:
         """Read what was told before a restart, once per process (#3967)."""

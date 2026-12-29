@@ -13,7 +13,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, select, text, update
+from sqlalchemy.orm import selectinload
 
 from backend.app.core.filament_scope import file_hold_message
 from backend.app.models.library import LibraryFile
@@ -27,6 +28,7 @@ from backend.app.services.print_scheduler import (
     _NO_STOCK_SUFFIX,
     _STOCK,
     PrintScheduler,
+    _asks_of,
     _wait_asks,
     _WaitNotices,
 )
@@ -269,17 +271,28 @@ class TestStagedAndLoadedInBetween:
 
     BLUE = {"slot_id": 2, "type": "PLA", "color": "#0000FF", "color_name": "Blue", "force_color_match": True}
 
-    async def _pass(self, ctx, scheduler, waiting, stock, *, mapping=None, reported=True):
-        """One pass in which X1C-1 to 3 have the filaments of *mapping* loaded (None: neither)."""
+    async def _pass(self, ctx, scheduler, waiting, stock, *, mapping=None, reported=True, grams=None, match=None):
+        """One pass in which X1C-1 to 3 have the filaments of *mapping* loaded (None: neither).
+
+        *grams*: what the inventory has, by colour (default none). *match*: the
+        mock standing in for the matcher, instead of *mapping* on every printer.
+        """
+        match = match or AsyncMock(return_value=mapping)
+
+        def trays(status):
+            return [{"global_tray_id": 0, "type": "PLA", "color": str(mapping)}] if reported else []
+
         await _run(
             ctx,
             scheduler,
             waiting=waiting,
             real_unmatched=True,
             extra_patches=[
-                patch.object(scheduler, "_compute_ams_mapping_for_printer", AsyncMock(return_value=mapping)),
-                patch.object(
-                    scheduler, "_build_loaded_filaments", MagicMock(return_value=[{"x": 1}] if reported else [])
+                patch.object(scheduler, "_compute_ams_mapping_for_printer", match),
+                patch.object(scheduler, "_build_loaded_filaments", MagicMock(side_effect=trays)),
+                patch(
+                    "backend.app.services.print_scheduler.printer_manager.get_status",
+                    MagicMock(return_value=SimpleNamespace(raw_data={}, fila_switch=None)),
                 ),
                 # A model job is matched to a printer and staged by the check after it.
                 patch.object(scheduler, "_missing_force_color_pairs", MagicMock(return_value=[])),
@@ -289,8 +302,9 @@ class TestStagedAndLoadedInBetween:
                     "_stock_entries",
                     AsyncMock(
                         return_value=[
-                            StockEntry("PLA", color, "", "", "", None, None, None, 0, 0.0)
+                            StockEntry("PLA", color, "", "", "", None, None, None, bool(left), left)
                             for color in ("#8B5A2B", "#0000FF")
+                            for left in [(grams or {}).get(color, 0.0)]
                         ]
                     ),
                 ),
@@ -360,6 +374,136 @@ class TestStagedAndLoadedInBetween:
         await self._pass(ctx, scheduler, waiting, stock)
         assert (waiting.await_count, stock.await_count) == (3, 2)
         assert stock.await_args.kwargs["filament"] == "PLA Earth Brown"
+
+    @pytest.mark.asyncio
+    async def test_a_filament_loaded_all_along_keeps_the_ask(self, ctx):
+        """The job lacks brown; its blue was loaded from the start. That says nothing of the brown."""
+        scheduler, waiting, stock = await self._start(ctx)
+        for position in (1, 2):
+            fields = {"printer_id": 1, "ams_mapping": "[-1, 1]"}
+            item_id = await self._staged(ctx, fields, [*FORCED, self.BLUE], position)
+            for _ in range(2):
+                await self._pass(ctx, scheduler, waiting, stock, mapping=[-1, 1])
+            assert (await _get(ctx, item_id)).waiting_reason == f"X1C-1 needs PLA Earth Brown{_NO_STOCK_SUFFIX}"
+        assert (waiting.await_count, stock.await_count) == (1, 1)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("fields", [{"printer_id": 1}, {}], ids=["pinned", "model"])
+    async def test_bought_and_used_up_again_is_out_of_stock_again(self, ctx, fields):
+        """The staged job keeps its "none left in inventory"; a spool bought in between ends it."""
+        scheduler, waiting, stock = await self._start(ctx)
+        await self._staged(ctx, fields)
+        await self._pass(ctx, scheduler, waiting, stock)
+        for grams in ({"#0000FF": 500.0}, {}):  # another filament bought: nothing new
+            await self._staged(ctx, fields, position=2)
+            await self._pass(ctx, scheduler, waiting, stock, grams=grams)
+        assert (waiting.await_count, stock.await_count) == (1, 1)
+
+        await self._pass(ctx, scheduler, waiting, stock, grams={"#8B5A2B": 500.0})
+        await self._staged(ctx, fields, position=3)
+        await self._pass(ctx, scheduler, waiting, stock)
+        # Loading it was asked for already; that none is left is new.
+        assert stock.await_count == 2
+
+    @pytest.mark.asyncio
+    async def test_an_unread_inventory_does_not_end_out_of_stock(self, ctx):
+        scheduler, waiting, stock = await self._start(ctx)
+        await self._staged(ctx, {"printer_id": 1})
+        await self._pass(ctx, scheduler, waiting, stock)
+        with patch.object(scheduler, "_has_stock", wraps=scheduler._has_stock) as has_stock:
+            await _run(
+                ctx,
+                scheduler,
+                waiting=waiting,
+                extra_patches=[patch.object(scheduler, "_stock_entries", AsyncMock(return_value=None))],
+            )
+        assert has_stock.await_count == 1
+        await self._staged(ctx, {"printer_id": 1}, position=2)
+        await self._pass(ctx, scheduler, waiting, stock)
+        assert stock.await_count == 1
+
+    @pytest.mark.asyncio
+    async def test_the_trays_are_matched_again_only_when_they_changed(self, ctx):
+        scheduler, waiting, stock = await self._start(ctx)
+        item_id = await self._staged(ctx, {"printer_id": 1})
+        await self._pass(ctx, scheduler, waiting, stock)
+        match = AsyncMock(return_value=None)
+        with patch.object(scheduler, "_get_filament_requirements", AsyncMock(return_value=[])) as read:
+            await self._pass(ctx, scheduler, waiting, stock, match=match)
+            first = (match.await_count, read.await_count)
+            for _ in range(3):
+                await self._pass(ctx, scheduler, waiting, stock, match=match)
+            assert (match.await_count, read.await_count) == first
+            await self._pass(ctx, scheduler, waiting, stock, match=match, mapping=[0])  # other trays
+            assert match.await_count > first[0]
+        await _status(ctx, item_id, "cancelled")
+        await _add_item(ctx, printer_id=2)
+        await self._pass(ctx, scheduler, waiting, stock)
+        assert scheduler._staged_loaded == {}
+
+    @pytest.mark.asyncio
+    async def test_a_version_for_another_model_is_asked_on_that_models_printers(self, ctx):
+        """Staged for X1C or P1S. The brown is loaded on the P1S only, for the P1S version's file."""
+        scheduler, waiting, stock = await self._start(ctx)
+        async with ctx.session_maker() as db:
+            p1s = Printer(name="P1S-1", serial_number="P1S1", ip_address="10.0.0.9", access_code="1", model="P1S")
+            db.add(p1s)
+            await db.commit()
+            p1s_id = p1s.id
+        item_id = await _add_item(ctx, variants=["X1C", "P1S"], manual_start=True)
+        async with ctx.session_maker() as db:
+            await db.execute(update(PrintQueueVariant).values(filament_overrides=json.dumps(FORCED)))
+            await db.execute(
+                update(PrintQueueItem)
+                .where(PrintQueueItem.id == item_id)
+                .values(waiting_reason=f"Needs PLA Earth Brown{_NO_STOCK_SUFFIX}")
+            )
+            await db.commit()
+        before = await _get(ctx, item_id)
+        asked = []
+
+        async def match(db, printer_id, item):
+            asked.append((printer_id, item.library_file_id))
+            return [0] if printer_id == p1s_id else None
+
+        async with ctx.session_maker() as db:
+            item = await db.get(
+                PrintQueueItem,
+                item_id,
+                options=[selectinload(PrintQueueItem.variants).selectinload(PrintQueueVariant.library_file)],
+            )
+            files = {v.target_model: v.library_file_id for v in item.variants}
+            notices = scheduler._wait_notices
+            scope = ("model", ("P1S", "X1C"))
+            notices.claim(item_id, scope, {(_STOCK, "PLA Earth Brown")})
+            with (
+                patch.object(scheduler, "_compute_ams_mapping_for_printer", AsyncMock(side_effect=match)),
+                patch.object(scheduler, "_tray_state", MagicMock(return_value=(("tray",),))),
+            ):
+                await scheduler._release_loaded_staged_waits(db, [item])
+            assert not db.dirty, "the staged job's own row stays as it is"
+        assert (p1s_id, files["P1S"]) in asked and (1, files["X1C"]) in asked
+        assert (p1s_id, files["X1C"]) not in asked and (1, files["P1S"]) not in asked
+        assert notices.held_by(item_id) == set()
+        assert (await _get(ctx, item_id)).library_file_id == before.library_file_id
+
+    @pytest.mark.asyncio
+    async def test_a_failing_query_does_not_take_the_pass_with_it(self, ctx):
+        """The read runs in a savepoint: what it did is undone, and the rest of the pass still commits."""
+        scheduler, waiting, stock = await self._start(ctx)
+        staged = await self._staged(ctx, {"printer_id": 1})
+        await self._pass(ctx, scheduler, waiting, stock)
+        other = await _add_item(ctx, printer_id=2, position=2)
+
+        async def failing(db, item, printers):
+            await db.execute(text(f"UPDATE print_queue SET position = 99 WHERE id = {staged}"))
+            await db.execute(text("SELECT * FROM no_such_table"))
+
+        with patch.object(scheduler, "_staged_filaments_loaded", AsyncMock(side_effect=failing)) as read:
+            await _run(ctx, scheduler, waiting=waiting, idle=lambda pid: False)
+        assert read.await_count == 1
+        assert (await _get(ctx, staged)).position == 1
+        assert (await _get(ctx, other)).waiting_reason == "Busy: X1C-2"
 
     @pytest.mark.asyncio
     async def test_a_failed_read_keeps_what_was_told(self, ctx):
@@ -747,12 +891,30 @@ class TestWaitAsks:
         assert first != _wait_asks(f"Waiting for filament: PLA (40 g left, needs 120 g){_HAS_PRIORITY}", job="file 1")
 
     def test_a_short_spool_is_the_jobs_own_ask(self):
-        short = "Waiting for filament: X1C-1 (needs more filament)"
+        short = "Waiting for filament: X1C-1: PLA Red in A1 (40 g left, needs 120 g)"
         assert _wait_asks(short, job="file 1") != _wait_asks(short, job="file 2")
         assert _wait_asks("Waiting for filament: PLA (40 g left, needs 120 g), PLA #FFFFFF", job="file 1") == {
             (_FILAMENT, "PLA [file 1]"),
             (_FILAMENT, "PLA #FFFFFF"),
         }
+
+    def test_a_short_spool_is_one_ask_on_every_printer_and_slot(self):
+        """It is named with its printer, slot and grams (#4033): none of them makes it another ask."""
+        named = {(_FILAMENT, "PLA Red [file 1]"), (_FILAMENT, "PETG [file 1]")}
+        on_two = (
+            "Waiting for filament: X1C-1: PLA Red in A1 (40 g left, needs 120 g), PETG in HT-A (needs 80 g); "
+            "X1C-2: PLA Red in Ext-L (7 g left, needs 120 g)"
+        )
+        assert _wait_asks(on_two, job="file 1") == named
+        pinned = "Waiting for filament: PLA Red in B3 (39 g left, needs 120 g), PETG in A2 (needs 80 g) | Busy: X1C-1"
+        assert _wait_asks(pinned, job="file 1") == named
+        assert _wait_asks(on_two, job="file 1", on="X1C-2") == {(_FILAMENT, "PLA Red [file 1]")}
+
+    def test_an_added_model_keeps_its_own_asks(self):
+        """A job for X1C that may also print on P1S (#2590) words its reason per model."""
+        item = PrintQueueItem(id=1, target_model="X1C", library_file_id=1, extra_target_models=json.dumps(["P1S"]))
+        item.waiting_reason = "X1C: Waiting for filament: PLA Red; P1S: Waiting for filament: PETG Blue"
+        assert _asks_of(item) == {(_FILAMENT, "X1C: PLA Red"), (_FILAMENT, "P1S: PETG Blue")}
 
     @pytest.mark.parametrize(
         "reason",
@@ -862,7 +1024,8 @@ class TestStillTold:
                 await db.execute(update(PrintQueueItem).where(PrintQueueItem.id == first).values(status="cancelled"))
             await db.commit()
         await _run(ctx, scheduler, waiting=waiting, unmatched_items={second}, idle=lambda pid: False)
-        assert (await _get(ctx, second)).waiting_reason.startswith("Busy: ")
+        # The wait stays named while the printer is taken (#4077).
+        assert (await _get(ctx, second)).waiting_reason.endswith(" | Busy: X1C-1")
         await _run(ctx, scheduler, waiting=waiting, unmatched_items={second})
 
         assert (await _get(ctx, second)).waiting_reason.startswith("Waiting for filament: ")
@@ -885,7 +1048,8 @@ class TestStillTold:
                 .values(status="cancelled", started_at=datetime.now(timezone.utc))
             )
             await db.commit()
-        await _run(ctx, scheduler, waiting=waiting, unmatched_items={second}, idle=lambda pid: False)
+        # Loaded for A: B lacks nothing while A prints.
+        await _run(ctx, scheduler, waiting=waiting, idle=lambda pid: False)
         await _run(ctx, scheduler, waiting=waiting, unmatched_items={second})
         assert len(_told(waiting)) == 2, _told(waiting)
 

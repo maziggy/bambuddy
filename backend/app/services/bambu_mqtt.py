@@ -3393,6 +3393,8 @@ class BambuMQTTClient:
                         )
                     if cmd == "ams_filament_setting":
                         self._send_weight_after_setting(print_data)
+                    elif not is_dev_mode_probe:
+                        self._retry_cali_sel_old_external(print_data)
                 # One per spool assignment at most, and the printer's verdict
                 # on the slot weight it was sent.
                 elif cmd == "set_filament_weight":
@@ -9909,6 +9911,44 @@ class BambuMQTTClient:
         self._last_ams_cmd_time = time.monotonic()
         return True
 
+    def _retry_cali_sel_old_external(self, answer: dict) -> None:
+        """Send a refused single-external K-profile pick once more as 254 (#4166).
+
+        Current Bambu Studio addresses a printer's one external spool as 255;
+        older versions sent the tray's own 254. Which one a firmware takes is
+        not measured on every model, so a refusal of 255 gets one try in the
+        old form. The printer echoes the pick in its answer, so nothing has to
+        be remembered, and a refused 254 is not retried again.
+        """
+        result = answer.get("result")
+        if not isinstance(result, str) or result.lower() == "success":
+            return
+        if answer.get("ams_id") != 255 or answer.get("tray_id") != 255:
+            return
+        vt_tray = self.state.raw_data.get("vt_tray", []) if self.state.raw_data else []
+        if len(vt_tray) > 1:
+            return  # Dual external slots: 255 is the right-hand one, not this slot.
+        if not self._client or not self.state.connected:
+            return
+        command = {
+            "print": {
+                "command": "extrusion_cali_sel",
+                "cali_idx": answer.get("cali_idx"),
+                "filament_id": answer.get("filament_id", ""),
+                "nozzle_diameter": answer.get("nozzle_diameter", "0.4"),
+                "ams_id": 254,
+                "tray_id": 254,
+                "slot_id": 0,
+                "sequence_id": "0",
+            }
+        }
+        logger.info(
+            "[%s] extrusion_cali_sel for the external spool refused as 255, sending it as 254 (cali_idx=%s)",
+            self.serial_number,
+            answer.get("cali_idx"),
+        )
+        self._client.publish(self.topic_publish, json.dumps(command), qos=1)
+
     def extrusion_cali_sel(
         self,
         ams_id: int,
@@ -9952,9 +9992,14 @@ class BambuMQTTClient:
                 mqtt_ams_id = external_tray_id(tray_id)
                 mqtt_tray_id = external_tray_id(tray_id)
             else:
-                # Single external slot (X1C, P1S, A1): global tray_id=254
-                mqtt_ams_id = 254
-                mqtt_tray_id = 254
+                # Single external slot (X1C, P1S, A1): Bambu Studio names it 255
+                # for both ids (DevFilaSystem forces the one vt_tray to
+                # VIRTUAL_TRAY_MAIN_ID, since March 2026). It used to send the
+                # tray's own 254, which a P1S on 01.11 refuses (#4166); a refused
+                # 255 is sent once more in that old form, see
+                # `_retry_cali_sel_old_external`.
+                mqtt_ams_id = 255
+                mqtt_tray_id = 255
             slot_id = 0
         elif self._rack_ams_type(ams_id) is not None:
             # AMS 3H: unit 32, slot k in tray_id and slot_id ({32, 8, 8} verified).

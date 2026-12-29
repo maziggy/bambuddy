@@ -7,7 +7,8 @@
  * something — load filament, switch a printer on, confirm a plate. The
  * scheduler uses that bit to decide whether a hold is worth a notification
  * (`PrintScheduler._is_busy_only`), and the UI needs the same distinction to
- * decide whether a held item still belongs on a forecast.
+ * decide whether a held item still belongs on a forecast. Plate clearance
+ * is a separate, conditional timeline forecast (#4104).
  *
  * Kept in one place on this side too, so the two halves of the contract are one
  * grep apart.
@@ -20,6 +21,14 @@ export function isBusyOnlyWaitingReason(reason: string | null | undefined): bool
     .split(' | ')
     .map(part => part.trim())
     .every(part => part.startsWith('Busy:'));
+}
+
+/** A conditional timeline forecast: the only user action needed is plate confirmation. */
+export function isPlateConfirmationWaitingReason(reason: string | null | undefined): boolean {
+  if (!reason) return false;
+  const parts = reason.split(' | ').map(part => part.trim());
+  const isPlate = (part: string) => part.startsWith('Waiting for plate confirmation:');
+  return parts.some(isPlate) && parts.every(part => part.startsWith('Busy:') || isPlate(part));
 }
 
 const FILAMENT_PREFIX = 'Waiting for filament: ';

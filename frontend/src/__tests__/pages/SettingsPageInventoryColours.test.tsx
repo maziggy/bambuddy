@@ -87,15 +87,14 @@ describe('SettingsPage - inventory colours (#3590)', () => {
     expect(await screen.findByText('Inventory Colours in the Filament Override', { selector: 'button *, button' })).toBeInTheDocument();
   });
 
-  it('is neither shown nor found in Spoolman mode', async () => {
+  it('is shown and found in Spoolman mode too (#4170)', async () => {
     serve({ ...settings, spoolman_enabled: true });
     render(<SettingsPage />);
     await screen.findByRole('heading', { name: 'Settings' });
     await new Promise((resolve) => setTimeout(resolve, 200));
 
-    expect(document.getElementById('card-inventory-colours')).toBeNull();
+    expect(document.getElementById('card-inventory-colours')).not.toBeNull();
     await userEvent.type(screen.getByPlaceholderText(/Search settings/), 'inventory colours');
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(screen.queryByText('Inventory Colours in the Filament Override')).toBeNull();
+    expect(await screen.findByText('Inventory Colours in the Filament Override', { selector: 'button *, button' })).toBeInTheDocument();
   });
 });

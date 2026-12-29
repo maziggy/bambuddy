@@ -24,7 +24,7 @@ import paho.mqtt.client as mqtt
 
 from backend.app.services.hms_actions import HMSAction, get_actions_for_error_code
 from backend.app.services.hms_errors import alert_level_from_print_error, describe_fault
-from backend.app.services.slot_filament_weight import FilamentWeight
+from backend.app.services.slot_filament_weight import FilamentWeight, forget_tray_tag, tray_tags
 from backend.app.utils.ams_drying import ACTIVE_DRY_STATUSES, DRY_COUNTDOWN_STALL_SECONDS
 from backend.app.utils.ams_humidity import ams_humidity_percent
 from backend.app.utils.paho_teardown import discard_queued_publishes, retire_paho_client
@@ -905,9 +905,16 @@ def _rack_slot_is_eligible(slot: dict, diameter: str, volume_type: str) -> bool:
 
     # Flow type: the printer reports a code ("HS", "HH01"), the slice reports a
     # name ("Standard", "High Flow"). Compared only when both are stated, so a
-    # printer that omits the code is not thereby ruled ineligible.
+    # printer that omits the code is not thereby ruled ineligible. E3D High
+    # Flow (HB) is a flow of its own, not Standard (#4152); the TPU nozzles
+    # are matched as before.
+    from backend.app.services.slot_nozzle import normalise_flow, volume_type_flow
+
     wanted = volume_type.strip().lower()
     if wanted and slot_type:
+        codes = (volume_type_flow(volume_type), normalise_flow(slot_type))
+        if None not in codes and "HB" in codes:
+            return codes[0] == codes[1]
         is_high_flow = slot_type.upper().startswith("HH")
         if wanted.startswith("high flow") != is_high_flow:
             return False
@@ -953,6 +960,39 @@ def _rack_by_position(rack_slots: list[dict]) -> dict[int, dict]:
     if len(missing) == 1 and carriage is not None and (carriage.get("diameter") or carriage.get("type")):
         by_position[missing[0]] = carriage
     return by_position
+
+
+def rack_choice_from_nozzle_mapping(
+    slot_groups: list[int],
+    groups: dict[int, dict],
+    nozzle_mapping: object,
+) -> dict[int, int] | None:
+    """The rack position each group prints from, read off a slicer's wire (#4165).
+
+    The inverse of :func:`resolve_rack_plan_mapping`: BambuStudio sends the
+    physical nozzle per filament slot, and the queue keeps the pick per
+    filament group, which is what the print dialog shows and edits. Returns
+    None when the wire does not name one rack position for every rack-bound
+    group, so the caller keeps the slicer's mapping as it came.
+    """
+    if not isinstance(nozzle_mapping, list):
+        return None
+    choice: dict[int, int] = {}
+    for index, group_id in enumerate(slot_groups):
+        group = groups.get(group_id)
+        if group is None or not group.get("on_rack"):
+            continue
+        nozzle_id = nozzle_mapping[index] if index < len(nozzle_mapping) else None
+        # A bool is an int here, and True lands far outside the rack.
+        if not isinstance(nozzle_id, int):
+            return None
+        position = nozzle_id - _RACK_POSITION_BASE
+        if rack_position_to_nozzle_id(position) is None or choice.setdefault(group_id, position) != position:
+            return None
+    rack_group_ids = {gid for gid, group in groups.items() if group.get("on_rack")}
+    if not choice or set(choice) != rack_group_ids:
+        return None
+    return choice
 
 
 def resolve_rack_plan_mapping(
@@ -1923,6 +1963,10 @@ class BambuMQTTClient:
         # deadline. Populated by register_assignment_verification, drained by
         # _check_assignment_verifications on every AMS push.
         self._pending_assignments: dict[tuple[int, int], dict] = {}
+        # The filament id and colour last sent to each slot, keyed by
+        # (ams_id, tray_id): a change the printer reports that Bambuddy asked
+        # for is no sign of another spool (#4160).
+        self._sent_filament_settings: dict[tuple[int, int], dict[str, str]] = {}
         # Per-AMS previous dry_time, used to detect the falling edge above.
         # Seeded lazily as we observe each AMS unit.
         self._previous_dry_times: dict[int, int] = {}
@@ -3349,6 +3393,8 @@ class BambuMQTTClient:
                         )
                     if cmd == "ams_filament_setting":
                         self._send_weight_after_setting(print_data)
+                    elif not is_dev_mode_probe:
+                        self._retry_cali_sel_old_external(print_data)
                 # One per spool assignment at most, and the printer's verdict
                 # on the slot weight it was sent.
                 elif cmd == "set_filament_weight":
@@ -4628,6 +4674,19 @@ class BambuMQTTClient:
                                         "cali_idx": None,
                                     }
                                 )
+                            if not slot_clearing and self._swapped_to_untagged_spool(
+                                ams_id, tray_id, merged_tray, new_tray
+                            ):
+                                logger.info(
+                                    "[%s] AMS %s tray %s: another spool without a tag went in (%s %s) — "
+                                    "dropping the previous spool's tag",
+                                    self.serial_number,
+                                    ams_id,
+                                    tray_id,
+                                    new_tray.get("tray_type", merged_tray.get("tray_type")),
+                                    new_tray.get("tray_color", merged_tray.get("tray_color")),
+                                )
+                                forget_tray_tag(merged_tray)
                             for key, value in new_tray.items():
                                 # Fields that should always be updated (even with empty/zero values):
                                 # - remain, k, id, cali_idx: status indicators where 0 is valid
@@ -5016,6 +5075,39 @@ class BambuMQTTClient:
         # would miss exactly the confirmation we are after.
         if self._pending_assignments:
             self._check_assignment_verifications()
+
+    def _swapped_to_untagged_spool(self, ams_id: int | str, tray_id: int | str, cached: dict, update: dict) -> bool:
+        """Whether a tray update shows a spool without a tag where a tagged one was (#4160).
+
+        The AMS 3P swaps a spool without reporting the slot empty, and the merge
+        keeps a tag until it does. So the previous spool's tag stayed, and won
+        over the spool the user assigned. An update that reports no tag, with
+        another material, filament or colour than the cached tray, is another
+        spool, unless the change is the setting Bambuddy itself last sent.
+        """
+        if not tray_tags(cached):
+            return False
+        reported = [update[key] for key in ("tag_uid", "tray_uuid") if key in update]
+        if not reported or any(str(value or "").strip("0") for value in reported):
+            return False
+
+        def now(key: str) -> str:
+            return str(update.get(key, cached.get(key)) or "").strip().upper()
+
+        changed = [
+            key
+            for key in ("tray_type", "tray_info_idx", "tray_color")
+            if key in update and now(key) and now(key) != str(cached.get(key) or "").strip().upper()
+        ]
+        if not changed:
+            return False
+        try:
+            sent = self._sent_filament_settings.get((int(ams_id), int(tray_id)), {})
+        except (TypeError, ValueError):
+            sent = {}
+        # Each change one Bambuddy sent, even when the printer's answer comes in
+        # pieces. The colour without its alpha: it is sent with or without one.
+        return any((now(key)[:6] if key == "tray_color" else now(key)) != sent.get(key) for key in changed)
 
     def _drying_cycle_slots(self, ams_id: int, ams_unit: dict, cycle: dict[str, object]) -> tuple[int, ...] | None:
         """The slots a finished cycle dried: None for a whole-unit AMS (#3891).
@@ -9668,6 +9760,11 @@ class BambuMQTTClient:
             command["print"]["ctype"] = tray_ctype if len(cols) > 1 and tray_ctype is not None else 2
 
         command_json = json.dumps(command)
+        self._sent_filament_settings[(ams_id, tray_id)] = {
+            "tray_type": (tray_type or "").strip().upper(),
+            "tray_info_idx": (tray_info_idx or "").strip().upper(),
+            "tray_color": wire_tray_color(tray_color)[:6],
+        }
         logger.info(
             f"[{self.serial_number}] Publishing ams_filament_setting: AMS {ams_id}, tray {tray_id}, tray_info_idx={tray_info_idx}, setting_id={setting_id}"
         )
@@ -9814,6 +9911,44 @@ class BambuMQTTClient:
         self._last_ams_cmd_time = time.monotonic()
         return True
 
+    def _retry_cali_sel_old_external(self, answer: dict) -> None:
+        """Send a refused single-external K-profile pick once more as 254 (#4166).
+
+        Current Bambu Studio addresses a printer's one external spool as 255;
+        older versions sent the tray's own 254. Which one a firmware takes is
+        not measured on every model, so a refusal of 255 gets one try in the
+        old form. The printer echoes the pick in its answer, so nothing has to
+        be remembered, and a refused 254 is not retried again.
+        """
+        result = answer.get("result")
+        if not isinstance(result, str) or result.lower() == "success":
+            return
+        if answer.get("ams_id") != 255 or answer.get("tray_id") != 255:
+            return
+        vt_tray = self.state.raw_data.get("vt_tray", []) if self.state.raw_data else []
+        if len(vt_tray) > 1:
+            return  # Dual external slots: 255 is the right-hand one, not this slot.
+        if not self._client or not self.state.connected:
+            return
+        command = {
+            "print": {
+                "command": "extrusion_cali_sel",
+                "cali_idx": answer.get("cali_idx"),
+                "filament_id": answer.get("filament_id", ""),
+                "nozzle_diameter": answer.get("nozzle_diameter", "0.4"),
+                "ams_id": 254,
+                "tray_id": 254,
+                "slot_id": 0,
+                "sequence_id": "0",
+            }
+        }
+        logger.info(
+            "[%s] extrusion_cali_sel for the external spool refused as 255, sending it as 254 (cali_idx=%s)",
+            self.serial_number,
+            answer.get("cali_idx"),
+        )
+        self._client.publish(self.topic_publish, json.dumps(command), qos=1)
+
     def extrusion_cali_sel(
         self,
         ams_id: int,
@@ -9857,9 +9992,14 @@ class BambuMQTTClient:
                 mqtt_ams_id = external_tray_id(tray_id)
                 mqtt_tray_id = external_tray_id(tray_id)
             else:
-                # Single external slot (X1C, P1S, A1): global tray_id=254
-                mqtt_ams_id = 254
-                mqtt_tray_id = 254
+                # Single external slot (X1C, P1S, A1): Bambu Studio names it 255
+                # for both ids (DevFilaSystem forces the one vt_tray to
+                # VIRTUAL_TRAY_MAIN_ID, since March 2026). It used to send the
+                # tray's own 254, which a P1S on 01.11 refuses (#4166); a refused
+                # 255 is sent once more in that old form, see
+                # `_retry_cali_sel_old_external`.
+                mqtt_ams_id = 255
+                mqtt_tray_id = 255
             slot_id = 0
         elif self._rack_ams_type(ams_id) is not None:
             # AMS 3H: unit 32, slot k in tray_id and slot_id ({32, 8, 8} verified).

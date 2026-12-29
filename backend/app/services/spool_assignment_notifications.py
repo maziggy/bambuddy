@@ -36,6 +36,8 @@ def _slot_label_from_global_tray(global_tray_id: int, layout: TrayLayout | None 
         # One external input per hotend, numbered like Bambu Studio's "Ext-n".
         # 247-253 are only ever such inputs, so they read so without a layout.
         return f"Ext-{external_hotend(global_tray_id) + 1}"
+    if layout.single_external and global_tray_id in (254, 255):
+        return "Ext"
     if global_tray_id == 254:
         return "Ext-L"
     if global_tray_id == 255:

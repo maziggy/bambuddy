@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } f
 import { createPortal } from 'react-dom';
 import { ChevronDown, Check } from 'lucide-react';
 import { FilamentSwatch } from '../FilamentSwatch';
+import { NozzleBadge } from './NozzleBadge';
 
 /**
  * One-line filament picker that can show a colour, which a `<select>` cannot.
@@ -40,6 +41,9 @@ export interface SlotPickerOption {
   effectType?: string | null;
   /** Filament subtype; `Multicolor` renders the stops as a conic sweep. */
   subtype?: string | null;
+  /** Nozzle the slot feeds (0 = right, 1 = left), shown as an L/R badge in
+   *  front of the row (#4119). Absent renders no badge. */
+  nozzleId?: number;
   /** Muted suffix after the label — remaining grams, FTS inlet badge. */
   meta?: string;
   /** Shown in the dropdown row so two similar colours can be told apart by
@@ -47,9 +51,8 @@ export interface SlotPickerOption {
   hex?: string | null;
   /** Marks the row whose colour is exactly the one the slice asked for. */
   exactMatch?: boolean;
-  /** React key, when `value` is not unique. Model-mode pools filaments across
-   *  every printer of a model, so two spools of the same type and colour
-   *  collapse to one `TYPE|COLOR` value while still being two rows. */
+  /** React key, when it should not be `value`: model-mode pools filaments across
+   *  every printer of a model, and keys its rows by sub-brand too. */
   key?: string;
   /** Shown but not selectable, e.g. a filament the user's group may not use (#3522). */
   disabled?: boolean;
@@ -250,6 +253,9 @@ export function SlotPicker({
       />
     ) : null;
 
+  const renderNozzle = (row: SlotPickerOption) =>
+    row.nozzleId != null ? <NozzleBadge nozzleId={row.nozzleId} /> : null;
+
   // Consecutive rows sharing a `group` render under one header (#3590). The
   // headers are not rows, so `activeIndex` arithmetic never sees them.
   const segments: Array<{ group?: string; indexes: number[] }> = [];
@@ -281,6 +287,7 @@ export function SlotPicker({
             : 'text-white'
       }${row.disabled ? ' opacity-40 cursor-not-allowed' : ''}`}
     >
+      {renderNozzle(row)}
       {renderSwatch(row)}
       {/* No title of its own on a disabled row: the label fills most
           of the row, and its title would hide the row's reason. */}
@@ -319,6 +326,7 @@ export function SlotPicker({
         onKeyDown={handleTriggerKey}
         className={`flex-1 min-w-0 flex items-center gap-1.5 px-2 py-1 rounded border text-xs bg-bambu-dark-secondary text-left focus:outline-none focus:ring-1 focus:ring-bambu-green disabled:opacity-50 ${className}`}
       >
+        {renderNozzle(selected)}
         {renderSwatch(selected)}
         <span className="flex-1 min-w-0 truncate">
           {selected.label}

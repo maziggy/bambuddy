@@ -432,6 +432,18 @@ export interface OverlayStatus {
 
 // Printer types
 
+/** A filament loaded on some printer of a model (`GET /printers/available-filaments`). */
+export interface AvailableFilament {
+  type: string;
+  color: string;
+  tray_info_idx: string;
+  tray_sub_brands: string;
+  extruder_id: number | null;
+  /** Colour name of the inventory spool assigned to the tray; null without one,
+   *  and always with Spoolman (#4093). */
+  color_name?: string | null;
+}
+
 // Built-in inventory entries offered as filament overrides (#3590).
 /** One inventory entry (type + colour + variant). */
 export interface InventoryFilament {
@@ -2235,6 +2247,10 @@ export interface StorageLocation {
   identifier: string | null;
   /** Spool slots the location holds; null = no limit set. */
   max_spools: number | null;
+  /** The location this one sits in; null = top level (#4164). */
+  parent_id: number | null;
+  /** "Garage / Rack 1 / Shelf 2"; the name alone for a top-level location. */
+  path: string;
   spool_count: number;
   created_at: string;
   updated_at: string;
@@ -2417,7 +2433,7 @@ export interface SliceRequest {
   copies?: number;
   // One flow per slicer extruder (#3136); omitted, the backend reads it from
   // the printers, and slices for Standard when none says.
-  nozzle_volume_type?: ('Standard' | 'High Flow')[];
+  nozzle_volume_type?: ('Standard' | 'High Flow' | 'E3D High Flow')[];
   // Dual-nozzle printers (#3814): the side each filament prints from, one per
   // filament_presets entry: 1 left, 2 right, 0 Bambuddy picks. Omitted, it
   // picks every one.
@@ -6172,7 +6188,7 @@ export const api = {
   getAvailableFilaments: (model: string, location?: string) => {
     const params = new URLSearchParams({ model });
     if (location) params.set('location', location);
-    return request<Array<{ type: string; color: string; tray_info_idx: string; tray_sub_brands: string; extruder_id: number | null }>>(`/printers/available-filaments?${params}`);
+    return request<AvailableFilament[]>(`/printers/available-filaments?${params}`);
   },
   // Built-in inventory grouped by type + colour (+ variant) for the override picker (#3590).
   getInventoryFilaments: () => request<InventoryFilamentsResponse>('/printers/inventory-filaments'),
@@ -8346,9 +8362,9 @@ export const api = {
   },
   getLocations: () =>
     request<StorageLocation[]>('/inventory/locations'),
-  createLocation: (data: { name: string; identifier?: string | null; max_spools?: number | null }) =>
+  createLocation: (data: { name: string; identifier?: string | null; max_spools?: number | null; parent_id?: number | null }) =>
     request<StorageLocation>('/inventory/locations', { method: 'POST', body: JSON.stringify(data) }),
-  updateLocation: (id: number, data: { name?: string; identifier?: string | null; max_spools?: number | null }) =>
+  updateLocation: (id: number, data: { name?: string; identifier?: string | null; max_spools?: number | null; parent_id?: number | null }) =>
     request<StorageLocation>(`/inventory/locations/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   deleteLocation: (id: number) =>
     request<{ status: string }>(`/inventory/locations/${id}`, { method: 'DELETE' }),

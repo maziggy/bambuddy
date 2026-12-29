@@ -3684,6 +3684,7 @@ export default {
       customHoursLabel: 'Własny czas trwania sesji w godzinach',
       hoursSuffix: 'godz.',
       warning: 'Dłuższe sesje osłabiają ochronę przez automatyczne wylogowanie. Zalecane tylko w zaufanych wdrożeniach z jednym użytkownikiem.',
+      appliesNextSignIn: 'Obowiązuje od następnego logowania. Wyloguj się i zaloguj ponownie, aby użyć tego teraz.',
     },
 
     // OIDC provider settings
@@ -4085,7 +4086,7 @@ export default {
     passwordPlaceholder: 'Wpisz hasło',
     signIn: 'Zaloguj się',
     signingIn: 'Logowanie...',
-    rememberMe: 'Zapamiętaj mnie',
+    rememberMe: 'Nie wylogowuj mnie na tym urządzeniu',
     forgotPassword: 'Nie pamiętasz hasła?',
     autologinFailed: 'Automatyczne logowanie SSO nie powiodło się. Wybierz dostawcę poniżej, aby kontynuować.',
     localDisabledNotice: 'Logowanie lokalne jest wyłączone. Użyj jednego z dostawców SSO poniżej.',
@@ -5800,6 +5801,7 @@ export default {
       label: "Przepływ dyszy",
       standard: "Standardowa",
       highFlow: "Wysoki przepływ",
+      e3dHighFlow: "E3D Wysoki przepływ",
       left: "Lewa",
       right: "Prawa",
       fromPrinter: "Jak zamontowana w {{name}}",
@@ -5985,6 +5987,8 @@ export default {
     maxSpools: 'Maks. szpul',
     maxSpoolsPlaceholder: 'Bez limitu',
     maxSpoolsHint: 'Opcjonalnie. Ile szpul się tu mieści; przegląd magazynu pokazuje wolne miejsca.',
+    parent: 'Wewnątrz',
+    parentNone: 'Nie znajduje się w innej lokalizacji',
     maxSpoolsInvalid: 'Maks. szpul musi być liczbą całkowitą od 1 do 1000',
     slotsFree: 'wolne: {{free}}',
     slotsFull: 'pełne',

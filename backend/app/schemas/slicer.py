@@ -224,13 +224,13 @@ class SliceRequest(BaseModel):
     # Sliced with profiles, the CLI cuts every extruder for a Standard nozzle
     # unless told otherwise, and a printer with a High Flow nozzle then warns
     # that the file does not match it (#3136).
-    nozzle_volume_type: list[Literal["Standard", "High Flow"]] | None = Field(
+    nozzle_volume_type: list[Literal["Standard", "High Flow", "E3D High Flow"]] | None = Field(
         default=None,
         min_length=1,
         max_length=2,
         description=(
             "The nozzle flow to slice for, one per slicer extruder in extruder "
-            'order: ``Standard`` or ``High Flow`` (for example ``["High Flow"]``, '
+            'order: ``Standard``, ``High Flow`` or ``E3D High Flow`` (for example ``["High Flow"]``, '
             'or ``["High Flow", "Standard"]`` on a dual-nozzle printer). '
             "``None`` takes it from the first connected printer of the profile's "
             "model, by name, that reports its nozzles' flow at the profile's "

@@ -1,6 +1,8 @@
 export interface LocationWithSlots {
   id: number;
   name: string;
+  /** Full path of a nested location (#4164); the name when unset. */
+  path?: string;
   /** Slot limit; null/undefined = no limit set. */
   max_spools?: number | null;
   /** Spools currently stored there. */
@@ -19,10 +21,30 @@ export function locationLabelWithFreeSlots(
   ownLocationId: number | null,
   t: TFn,
 ): string {
-  if (!loc.max_spools) return loc.name;
+  const name = loc.path || loc.name;
+  if (!loc.max_spools) return name;
   const used = Math.max(0, (loc.spool_count ?? 0) - (loc.id === ownLocationId ? 1 : 0));
   const free = loc.max_spools - used;
-  return `${loc.name} · ${free > 0 ? t('locations.slotsFree', { free }) : t('locations.slotsFull')}`;
+  return `${name} · ${free > 0 ? t('locations.slotsFree', { free }) : t('locations.slotsFull')}`;
+}
+
+/** `rootId` and the ids of every location below it (#4164). */
+export function locationBranchIds(
+  locations: ReadonlyArray<{ id: number; parent_id?: number | null }>,
+  rootId: number,
+): Set<number> {
+  const found = new Set<number>([rootId]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const loc of locations) {
+      if (loc.parent_id != null && found.has(loc.parent_id) && !found.has(loc.id)) {
+        found.add(loc.id);
+        grew = true;
+      }
+    }
+  }
+  return found;
 }
 
 /** Empty = no limit (null); a whole number 1-1000 = that limit; anything else = undefined (invalid). */

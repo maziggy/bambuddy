@@ -534,6 +534,12 @@ export function SettingsPage() {
     queryKey: ['settings'],
     queryFn: api.getSettings,
   });
+  // The session lifetime this page opened with. A new value only reaches tokens
+  // issued after it, so the card says so until the page is left (#1706).
+  const loadedSessionHoursRef = useRef<number | null>(null);
+  if (loadedSessionHoursRef.current === null && settings) {
+    loadedSessionHoursRef.current = settings.session_max_hours ?? 24;
+  }
 
   const {
     data: storageUsage,
@@ -7728,6 +7734,12 @@ export function SettingsPage() {
                         <span className="text-sm text-bambu-gray">{t('settings.sessionPolicy.hoursSuffix')}</span>
                       </div>
                     </div>
+                    {loadedSessionHoursRef.current !== null &&
+                      (localSettings?.session_max_hours ?? 24) !== loadedSessionHoursRef.current && (
+                      <p className="text-xs text-bambu-gray" data-testid="session-policy-next-sign-in">
+                        {t('settings.sessionPolicy.appliesNextSignIn')}
+                      </p>
+                    )}
                     {(localSettings?.session_max_hours ?? 24) > 24 && (
                       <div className="flex items-start gap-2 p-3 rounded-lg bg-yellow-50 dark:bg-yellow-500/10 border border-yellow-300 dark:border-yellow-500/30">
                         <AlertTriangle className="w-4 h-4 text-yellow-600 dark:text-yellow-400 flex-shrink-0 mt-0.5" />

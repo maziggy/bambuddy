@@ -252,7 +252,11 @@ async def _orca_filament_id(
     """``(filament_id, name, filament_type)`` for the spool resolver below --
     all empty/None when nothing was found, which leaves it on its generic
     fallback. See ``lookup_orca_filament_id``."""
-    found = await lookup_orca_filament_id(db, current_user, profile_id)
+    lookup_user = current_user if current_user is not None else await _preset_owner(db, profile_id)
+    found = await lookup_orca_filament_id(db, lookup_user, profile_id)
+    if found.filament_id and isinstance(current_user, User):
+        # Remember only an authenticated caller whose lookup actually succeeded.
+        await remember_preset(db, profile_id, user_id=current_user.id)
     return (found.filament_id, found.name, found.filament_type)
 
 

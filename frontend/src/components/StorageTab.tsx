@@ -28,8 +28,23 @@ interface StorageBox {
   /** Location id, or UNASSIGNED for the "no location" box. */
   id: number;
   name: string;
+  /** Full path, for the search; the name for a top-level location. */
+  path: string;
+  /** Path of the location it sits in; '' at the top level and for "no location" (#4164). */
+  group: string;
   maxSpools: number | null;
   spools: InventorySpool[];
+}
+
+/** The boxes under the location they sit in, top-level ones first, in path order. */
+function groupBoxes(boxes: StorageBox[]): { key: string; boxes: StorageBox[] }[] {
+  const groups = new Map<string, StorageBox[]>([['', []]]);
+  for (const box of boxes) {
+    const list = groups.get(box.group);
+    if (list) list.push(box);
+    else groups.set(box.group, [box]);
+  }
+  return [...groups.entries()].filter(([, list]) => list.length > 0).map(([key, list]) => ({ key, boxes: list }));
 }
 
 function remainingPercent(spool: InventorySpool): number {
@@ -174,13 +189,23 @@ export function StorageTab({
       if (list) list.push(spool);
       else byLocation.set(key, [spool]);
     }
+    const pathOf = new Map(locations.map((loc) => [loc.id, loc.path || loc.name]));
     const result: StorageBox[] = locations.map((loc) => ({
       id: loc.id,
       name: loc.name,
+      path: loc.path || loc.name,
+      group: loc.parent_id != null ? (pathOf.get(loc.parent_id) ?? '') : '',
       maxSpools: loc.max_spools,
       spools: byLocation.get(loc.id) ?? [],
     }));
-    result.push({ id: UNASSIGNED, name: '', maxSpools: null, spools: byLocation.get(UNASSIGNED) ?? [] });
+    result.push({
+      id: UNASSIGNED,
+      name: '',
+      path: '',
+      group: '',
+      maxSpools: null,
+      spools: byLocation.get(UNASSIGNED) ?? [],
+    });
     return result;
   }, [activeSpools, locations, boxIdOf]);
 
@@ -196,7 +221,7 @@ export function StorageTab({
     if (isUnassigned && box.spools.length === 0) return false;
     if (onlyFree && (isUnassigned || box.maxSpools === null || box.spools.length >= box.maxSpools)) return false;
     if (onlyAlerts && !(readingsByLocation[box.id] ?? []).some(isAlert)) return false;
-    if (matchingSpoolIds && !box.name.toLowerCase().includes(query.toLowerCase())) {
+    if (matchingSpoolIds && !box.path.toLowerCase().includes(query.toLowerCase())) {
       if (!box.spools.some((s) => matchingSpoolIds.has(s.id))) return false;
     }
     return true;
@@ -312,8 +337,17 @@ export function StorageTab({
       {visibleBoxes.length === 0 ? (
         <div className="text-center py-16 text-bambu-gray">{t('storage.noMatches')}</div>
       ) : (
+        <div className="space-y-6">
+          {groupBoxes(visibleBoxes).map((group) => (
+          <div key={group.key || 'top'} data-testid={`storage-group-${group.key || 'top'}`} className="space-y-3">
+          {group.key && (
+            <h3 className="flex items-center gap-2 text-sm font-medium text-bambu-gray">
+              <MapPin className="w-4 h-4 flex-shrink-0" />
+              <span className="truncate">{group.key}</span>
+            </h3>
+          )}
         <div className="grid gap-4 grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 items-start">
-          {visibleBoxes.map((box) => {
+          {group.boxes.map((box) => {
             const isUnassigned = box.id === UNASSIGNED;
             const location = locations.find((l) => l.id === box.id);
             const count = box.spools.length;
@@ -453,6 +487,9 @@ export function StorageTab({
               </section>
             );
           })}
+        </div>
+          </div>
+          ))}
         </div>
       )}
     </div>

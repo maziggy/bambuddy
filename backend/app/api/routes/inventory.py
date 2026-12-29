@@ -98,6 +98,7 @@ from backend.app.services.slicer_filament_resolver import resolve_slicer_filamen
 from backend.app.services.slot_assignment import assign_local_spool
 from backend.app.services.slot_filament_weight import (
     INVENTORY,
+    forget_tray_tag,
     inventory_weight,
     is_rfid_tray,
     reads_as,
@@ -374,20 +375,40 @@ async def apply_spool_to_slot_via_mqtt(
     # Not to a tray whose tag says another spool is in it: those grams are not
     # this spool's. A tag the inventory doesn't know yet is no such sign, and
     # this assignment says which spool it is.
-    if then_weight is not None and live_tray and tray_tags(live_tray):
+    if live_tray and tray_tags(live_tray):
         from backend.app.services.spool_tag_matcher import get_spool_by_tag as find_spool_by_tag
 
         holder = await find_spool_by_tag(db, live_tray.get("tag_uid") or "", live_tray.get("tray_uuid") or "")
         if holder is not None and holder.id != spool.id:
-            logger.info(
-                "Not sending spool %d's weight to printer %d AMS%d-T%d: the tag in the tray is spool %d's",
-                spool.id,
-                printer_id,
-                ams_id,
-                tray_id,
-                holder.id,
-            )
-            then_weight = None
+            if then_weight is not None:
+                logger.info(
+                    "Not sending spool %d's weight to printer %d AMS%d-T%d: the tag in the tray is spool %d's",
+                    spool.id,
+                    printer_id,
+                    ams_id,
+                    tray_id,
+                    holder.id,
+                )
+                then_weight = None
+
+    # A spool without a tag assigned over a tag: the tag is the previous
+    # spool's, kept since the slot was never seen empty (#4160), whether that
+    # spool is in the inventory, archived or not known. Left, it unlinks this
+    # assignment and puts the old spool back. A tag the printer still reads
+    # comes back with its next report.
+    if (
+        live_tray
+        and not (spool.tag_uid or "").strip("0")
+        and not (spool.tray_uuid or "").strip("0")
+        and forget_tray_tag(live_tray)
+    ):
+        logger.info(
+            "Printer %d AMS%d-T%d: dropped the tag in the tray, spool %d without a tag was assigned",
+            printer_id,
+            ams_id,
+            tray_id,
+            spool.id,
+        )
 
     # Its colours for a printer that reads them from cols/ctype (#3767). A
     # slot holding the spool's own RFID tag keeps the colours the tag gave it.

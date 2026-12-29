@@ -78,6 +78,7 @@ from backend.app.services.slot_assignment import assign_spoolman_spool
 from backend.app.services.slot_filament_weight import (
     SPOOLMAN,
     filament_weight,
+    forget_tray_tag,
     is_rfid_tray,
     reads_as,
     spool_tags,
@@ -2206,6 +2207,16 @@ async def apply_spoolman_spool_to_slot(
                     holder.get("id"),
                 )
                 then_weight = None
+        # As in the built-in inventory (#4160): a spool without a tag assigned
+        # over a tag drops it, or the old spool's tag puts that spool back.
+        if tags and not spool_tags(spool) and forget_tray_tag(live_slot):
+            logger.info(
+                "Printer %d AMS%d-T%d: dropped the tag in the tray, Spoolman spool %d without a tag was assigned",
+                printer_id,
+                ams_id,
+                tray_id,
+                spoolman_spool_id,
+            )
 
     sent = mqtt_client.ams_set_filament_setting(
         ams_id=ams_id,

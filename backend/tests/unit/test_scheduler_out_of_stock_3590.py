@@ -737,3 +737,33 @@ class TestWithLoadedFilamentFirst:
         waiting, out = await self._pass(ctx, scheduler)
         waiting.assert_not_awaited()
         out.assert_not_awaited()
+
+
+class TestSpoolmanStock:
+    """In Spoolman mode a forced colour with no Spoolman spool left is "none left" too (#4170)."""
+
+    @staticmethod
+    def _client(remaining: float):
+        client = MagicMock()
+        client.get_all_spools = AsyncMock(
+            return_value=[
+                {
+                    "id": 1,
+                    "filament": {"id": 7, "name": "PLA", "material": "PLA", "color_hex": "8B5A2B", "weight": 1000},
+                    "remaining_weight": remaining,
+                    "used_weight": 1000 - remaining,
+                    "registered": "2024-01-01T00:00:00+00:00",
+                    "archived": False,
+                    "extra": {},
+                }
+            ]
+        )
+        return patch("backend.app.services.spoolman.get_spoolman_client", AsyncMock(return_value=client))
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("remaining", "none_left"), [(0.0, True), (300.0, False)])
+    async def test_spoolman_spools_decide(self, db_session, remaining, none_left):
+        db_session.add(Settings(key="spoolman_enabled", value="true"))
+        await db_session.commit()
+        with self._client(remaining):
+            assert await _sched()._no_stock_left(db_session, "PLA", "#8B5A2B", "") is none_left

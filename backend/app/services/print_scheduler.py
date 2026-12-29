@@ -6306,7 +6306,7 @@ class PrintScheduler:
         repeated. An entry several overrides share (same label) is marked only
         when none of them has stock. ``marked_out`` receives the filaments of the
         entries it marked, for the "To do" list (#3615). Entries without an
-        override, unknown stock (Spoolman, never stocked, an error) and any
+        override, unknown stock (Spoolman unreachable, never stocked, an error) and any
         stock left stay as they were.
         """
         if not self._inventory_hints or not entries or not entry_overrides:
@@ -6335,7 +6335,7 @@ class PrintScheduler:
     async def _stock_entries(self, db: AsyncSession) -> list[StockEntry] | None:
         """The inventory's stock, read at most once per pass and only when a forced colour is missing (#3590).
 
-        None = unknown (Spoolman, or the read failed). The read runs in a
+        None = unknown (Spoolman unreachable, or the read failed). The read runs in a
         savepoint so a failure cannot poison the pass's session.
         """
         if self._stock_memo is None:
@@ -6362,7 +6362,7 @@ class PrintScheduler:
     async def _no_stock_left(self, db: AsyncSession, o_type: str, color: str, tray_info_idx: str) -> bool:
         """True when the inventory knew this filament and has no spool of it left (#3590).
 
-        Unknown is not zero: Spoolman mode, a failed read, and a filament the
+        Unknown is not zero: an unreachable Spoolman, a failed read, and a filament the
         inventory never held all read as "don't know".
         """
         # Gate lives here and in `_mark_out_of_stock` only (#3590): the scheduler

@@ -3028,7 +3028,7 @@ export default {
     maxWaitHoursPlaceholder: '不限制',
     inventoryColoursTitle: '耗材覆盖中的库存颜色',
     inventoryColours: '显示库存颜色',
-    inventoryColoursDescription: '提供内置库存中尚未装入任何打印机的颜色及其库存量。等待此类颜色的任务会在库存耗尽时给出提示，并可发送“耗材缺货”通知。',
+    inventoryColoursDescription: '提供库存（内置或 Spoolman）中尚未装入任何打印机的颜色及其库存量。等待此类颜色的任务会在库存耗尽时给出提示，并可发送“耗材缺货”通知。',
     dispatchOrderTitle: '指定机型任务的打印机顺序',
     dispatchOrderDescription: '当任务排队给某机型的任意打印机时，由此设置决定在能接收它的打印机中由哪一台接手。忙碌、离线或耗材不足的打印机无论顺序如何都会被跳过。',
     dispatchOrderLabel: '选择打印机',

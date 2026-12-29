@@ -5930,6 +5930,8 @@ export default {
     maxSpools: 'Máx. de carretéis',
     maxSpoolsPlaceholder: 'Sem limite',
     maxSpoolsHint: 'Opcional. Quantos carretéis cabem aqui; a visão geral do armazenamento mostra os espaços livres.',
+    parent: 'Dentro de',
+    parentNone: 'Não está dentro de outro local',
     maxSpoolsInvalid: 'Máx. de carretéis deve ser um número inteiro de 1 a 1000',
     slotsFree: '{{free}} livres',
     slotsFull: 'cheio',

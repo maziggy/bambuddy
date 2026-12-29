@@ -5981,6 +5981,8 @@ export default {
     maxSpools: "Макс. котушок",
     maxSpoolsPlaceholder: "Без обмеження",
     maxSpoolsHint: "Необов’язково. Скільки котушок тут вміщується; огляд зберігання показує вільні місця.",
+    parent: 'Всередині',
+    parentNone: 'Не всередині іншого місця',
     maxSpoolsInvalid: "Макс. котушок має бути цілим числом від 1 до 1000",
     slotsFree: 'вільно: {{free}}',
     slotsFull: 'заповнено',

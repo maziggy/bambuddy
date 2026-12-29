@@ -5943,6 +5943,8 @@ export default {
     maxSpools: 'Max. Spulen',
     maxSpoolsPlaceholder: 'Kein Limit',
     maxSpoolsHint: 'Optional. Wie viele Spulen hier hineinpassen; die Lagerübersicht zeigt freie Fächer.',
+    parent: 'Befindet sich in',
+    parentNone: 'In keinem anderen Lagerort',
     maxSpoolsInvalid: 'Max. Spulen muss eine ganze Zahl von 1 bis 1000 sein',
     slotsFree: '{{free}} frei',
     slotsFull: 'voll',

@@ -5932,6 +5932,8 @@ export default {
     maxSpools: 'Maks. makara',
     maxSpoolsPlaceholder: 'Sınır yok',
     maxSpoolsHint: 'İsteğe bağlı. Buraya kaç makara sığar; depolama özeti boş yerleri gösterir.',
+    parent: 'İçinde',
+    parentNone: 'Başka bir konumun içinde değil',
     maxSpoolsInvalid: 'Maks. makara 1 ile 1000 arasında bir tam sayı olmalıdır',
     slotsFree: '{{free}} boş',
     slotsFull: 'dolu',

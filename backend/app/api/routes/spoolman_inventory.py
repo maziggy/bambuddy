@@ -68,6 +68,8 @@ from backend.app.schemas.spoolman import (
 from backend.app.schemas.supplier import SpoolSupplierLinkInput
 from backend.app.services import filament_profile_default as profile_defaults
 from backend.app.services.location_service import (
+    all_locations,
+    descendant_ids,
     enrich_spool_dicts_with_location_id,
     maybe_sync_spoolman_locations,
     resolve_spoolman_location_string,
@@ -544,13 +546,15 @@ async def list_spools(
     include_archived: bool = Query(False),
     location_id: list[int] | None = Query(None),
     no_location: bool = Query(False),
+    include_children: bool = Query(False),
     db: AsyncSession = Depends(get_db, scope="function"),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_READ),
 ) -> list[dict]:
     """Return all Spoolman spools in the InventorySpool format.
 
     ``location_id`` (repeatable) and ``no_location`` filter as on the built-in
-    list (#4163). Spoolman is still read in full; the filter runs on its answer.
+    list (#4163), ``include_children`` too (#4164). Spoolman is still read in
+    full; the filter runs on its answer.
     """
     client = await _get_client(db)
     # Sync after we have the route-resolved client so tests that patch the
@@ -576,6 +580,8 @@ async def list_spools(
     await enrich_spool_dicts_with_location_id(db, mapped)
     if location_id or no_location:
         wanted = set(location_id or ())
+        if wanted and include_children:
+            wanted = descendant_ids(await all_locations(db), wanted)
         mapped = [m for m in mapped if m["location_id"] in wanted or (no_location and m["location_id"] is None)]
         spool_ids = [m["id"] for m in mapped]
 

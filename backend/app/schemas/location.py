@@ -12,6 +12,8 @@ class LocationCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
     identifier: str | None = Field(default=None, max_length=100)
     max_spools: int | None = Field(default=None, ge=1, le=MAX_SPOOLS_LIMIT)
+    # The location this one sits in; leave it out for a top-level one (#4164).
+    parent_id: int | None = Field(default=None, gt=0)
 
     @field_validator("name")
     @classmethod
@@ -25,6 +27,8 @@ class LocationUpdate(IgnoresNullForRequiredColumns):
     identifier: str | None = Field(default=None, max_length=100)
     # An explicit null clears the limit; leaving the key out keeps it.
     max_spools: int | None = Field(default=None, ge=1, le=MAX_SPOOLS_LIMIT)
+    # An explicit null moves it to the top level; leaving the key out keeps it.
+    parent_id: int | None = Field(default=None, gt=0)
 
     @field_validator("name")
     @classmethod
@@ -39,6 +43,9 @@ class LocationResponse(BaseModel):
     name: str
     identifier: str | None = None
     max_spools: int | None = None
+    parent_id: int | None = None
+    # "Garage / Rack 1 / Shelf 2"; the name alone for a top-level location.
+    path: str = ""
     spool_count: int = 0
     created_at: datetime
     updated_at: datetime

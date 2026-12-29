@@ -5945,6 +5945,8 @@ export default {
     maxSpools: 'Máx. de bobinas',
     maxSpoolsPlaceholder: 'Sin límite',
     maxSpoolsHint: 'Opcional. Cuántas bobinas caben aquí; la vista de almacenamiento muestra los huecos libres.',
+    parent: 'Dentro de',
+    parentNone: 'No está dentro de otra ubicación',
     maxSpoolsInvalid: 'Máx. de bobinas debe ser un número entero de 1 a 1000',
     slotsFree: '{{free}} libres',
     slotsFull: 'lleno',

@@ -5733,6 +5733,8 @@ export default {
     maxSpools: '최대 스풀 수',
     maxSpoolsPlaceholder: '제한 없음',
     maxSpoolsHint: '선택 사항. 이곳에 들어가는 스풀 수이며, 보관함 개요에 빈 칸이 표시됩니다.',
+    parent: '상위 위치',
+    parentNone: '다른 위치에 속하지 않음',
     maxSpoolsInvalid: '최대 스풀 수는 1에서 1000 사이의 정수여야 합니다',
     slotsFree: '{{free}}개 비어 있음',
     slotsFull: '가득 참',

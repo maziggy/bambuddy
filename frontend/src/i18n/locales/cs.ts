@@ -5974,6 +5974,8 @@ export default {
     maxSpools: 'Max. cívek',
     maxSpoolsPlaceholder: 'Bez limitu',
     maxSpoolsHint: 'Volitelné. Kolik cívek se sem vejde; přehled uložení zobrazuje volné pozice.',
+    parent: 'Uvnitř',
+    parentNone: 'Není uvnitř jiného umístění',
     maxSpoolsInvalid: 'Max. cívek musí být celé číslo od 1 do 1000',
     slotsFree: 'volno: {{free}}',
     slotsFull: 'plno',

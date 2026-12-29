@@ -2235,6 +2235,10 @@ export interface StorageLocation {
   identifier: string | null;
   /** Spool slots the location holds; null = no limit set. */
   max_spools: number | null;
+  /** The location this one sits in; null = top level (#4164). */
+  parent_id: number | null;
+  /** "Garage / Rack 1 / Shelf 2"; the name alone for a top-level location. */
+  path: string;
   spool_count: number;
   created_at: string;
   updated_at: string;
@@ -8346,9 +8350,9 @@ export const api = {
   },
   getLocations: () =>
     request<StorageLocation[]>('/inventory/locations'),
-  createLocation: (data: { name: string; identifier?: string | null; max_spools?: number | null }) =>
+  createLocation: (data: { name: string; identifier?: string | null; max_spools?: number | null; parent_id?: number | null }) =>
     request<StorageLocation>('/inventory/locations', { method: 'POST', body: JSON.stringify(data) }),
-  updateLocation: (id: number, data: { name?: string; identifier?: string | null; max_spools?: number | null }) =>
+  updateLocation: (id: number, data: { name?: string; identifier?: string | null; max_spools?: number | null; parent_id?: number | null }) =>
     request<StorageLocation>(`/inventory/locations/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   deleteLocation: (id: number) =>
     request<{ status: string }>(`/inventory/locations/${id}`, { method: 'DELETE' }),

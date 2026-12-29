@@ -5930,6 +5930,8 @@ export default {
     maxSpools: 'Max bobine',
     maxSpoolsPlaceholder: 'Nessun limite',
     maxSpoolsHint: 'Facoltativo. Quante bobine entrano qui; la panoramica del magazzino mostra gli spazi liberi.',
+    parent: "All'interno di",
+    parentNone: "Non si trova in un'altra posizione",
     maxSpoolsInvalid: 'Il massimo di bobine deve essere un numero intero da 1 a 1000',
     slotsFree: '{{free}} liberi',
     slotsFull: 'pieno',

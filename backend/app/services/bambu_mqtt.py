@@ -962,6 +962,39 @@ def _rack_by_position(rack_slots: list[dict]) -> dict[int, dict]:
     return by_position
 
 
+def rack_choice_from_nozzle_mapping(
+    slot_groups: list[int],
+    groups: dict[int, dict],
+    nozzle_mapping: object,
+) -> dict[int, int] | None:
+    """The rack position each group prints from, read off a slicer's wire (#4165).
+
+    The inverse of :func:`resolve_rack_plan_mapping`: BambuStudio sends the
+    physical nozzle per filament slot, and the queue keeps the pick per
+    filament group, which is what the print dialog shows and edits. Returns
+    None when the wire does not name one rack position for every rack-bound
+    group, so the caller keeps the slicer's mapping as it came.
+    """
+    if not isinstance(nozzle_mapping, list):
+        return None
+    choice: dict[int, int] = {}
+    for index, group_id in enumerate(slot_groups):
+        group = groups.get(group_id)
+        if group is None or not group.get("on_rack"):
+            continue
+        nozzle_id = nozzle_mapping[index] if index < len(nozzle_mapping) else None
+        # A bool is an int here, and True lands far outside the rack.
+        if not isinstance(nozzle_id, int):
+            return None
+        position = nozzle_id - _RACK_POSITION_BASE
+        if rack_position_to_nozzle_id(position) is None or choice.setdefault(group_id, position) != position:
+            return None
+    rack_group_ids = {gid for gid, group in groups.items() if group.get("on_rack")}
+    if not choice or set(choice) != rack_group_ids:
+        return None
+    return choice
+
+
 def resolve_rack_plan_mapping(
     slot_groups: list[int],
     groups: dict[int, dict],

@@ -56,7 +56,14 @@ _DEFICIT = [
         remaining_grams=40.0,
     )
 ]
-_DEFICIT_TEXT = "PLA (40 g left, needs 120 g)"
+_DEFICIT_TEXT = "PLA in A1 (40 g left, needs 120 g)"
+
+
+def _short_clause(*printers: str) -> str:
+    """The "Waiting for filament" clause naming ``_DEFICIT`` on each printer (#4033)."""
+    return f"Waiting for filament: {'; '.join(f'{name}: {_DEFICIT_TEXT}' for name in printers)}"
+
+
 _BROWN = [{"slot_id": 1, "type": "PLA", "color": "Earth Brown"}]
 _BROWN_TEXT = "PLA Earth Brown"
 
@@ -199,6 +206,9 @@ async def _run(
 
     async def short_on(db, item, printer_id, *, require_known=False):
         pids = short.get(item.id, ()) if isinstance(short, dict) else short
+        if printer_id in pids and not require_known:
+            # What it found is kept for the reason, as the real check does (#4033).
+            scheduler._short_deficit_memo[scheduler._unmatched_key(item, printer_id)] = _DEFICIT
         return printer_id in pids
 
     async def unmatched_on_check(db, item, printer_id):
@@ -316,8 +326,8 @@ class TestReasonHelpers:
     def test_deficit_description(self):
         assert _describe_deficit(_DEFICIT) == _DEFICIT_TEXT
         unknown = [FilamentDeficit(1, 0, 0, "PETG", 80.0, None)]
-        assert _describe_deficit(unknown) == "PETG (needs 80 g)"
-        assert _describe_deficit(_DEFICIT + unknown) == f"{_DEFICIT_TEXT}, PETG (needs 80 g)"
+        assert _describe_deficit(unknown) == "PETG in A1 (needs 80 g)"
+        assert _describe_deficit(_DEFICIT + unknown) == f"{_DEFICIT_TEXT}, PETG in A1 (needs 80 g)"
 
     @pytest.mark.asyncio
     async def test_optional_int_setting(self, ctx):
@@ -575,10 +585,7 @@ class TestModelJobs:
         assert item.printer_id is None
         assert item.manual_start is False
         assert item.filament_short is False
-        assert item.waiting_reason == (
-            "Waiting for filament: X1C-1 (needs more filament); X1C-2 (needs more filament); "
-            "X1C-3 (needs more filament) · priority in 38 h"
-        )
+        assert item.waiting_reason == (f"{_short_clause('X1C-1', 'X1C-2', 'X1C-3')} · priority in 38 h")
         result.waiting.assert_not_awaited()
 
     @pytest.mark.asyncio
@@ -600,10 +607,7 @@ class TestModelJobs:
         await _run(ctx, PrintScheduler(), short={1, 2}, idle=lambda pid: pid != 3)
 
         reason = (await _get(ctx, item_id)).waiting_reason
-        assert reason == (
-            "Waiting for filament: X1C-1 (needs more filament); X1C-2 (needs more filament)"
-            " | Busy: X1C-3 · priority in 38 h"
-        )
+        assert reason == (f"{_short_clause('X1C-1', 'X1C-2')} | Busy: X1C-3 · priority in 38 h")
 
     @pytest.mark.asyncio
     async def test_busy_only_reasons_have_no_suffix(self, ctx):
@@ -667,8 +671,7 @@ class TestModelJobs:
         # job again, so it waits for filament with its "Busy" (#3964). Nothing
         # idle to keep free.
         assert (await _get(ctx, waiting_item)).waiting_reason == (
-            "Waiting for filament: X1C-1 (needs more filament); X1C-2 (needs more filament); "
-            "X1C-3 (needs more filament) | Busy: X1C-1, X1C-2, X1C-3 · has priority"
+            f"{_short_clause('X1C-1', 'X1C-2', 'X1C-3')} | Busy: X1C-1, X1C-2, X1C-3 · has priority"
         )
 
     @pytest.mark.asyncio
@@ -776,7 +779,7 @@ class TestModelJobs:
         assert item.printer_id is None
         assert item.manual_start is False
         assert item.filament_short is False
-        assert item.waiting_reason == f"Waiting for filament: {_DEFICIT_TEXT} · has priority"
+        assert item.waiting_reason == f"{_short_clause('X1C-1')} · has priority"
         assert result.waiting.await_count == 1
 
     @pytest.mark.asyncio
@@ -788,7 +791,7 @@ class TestModelJobs:
 
         item = await _get(ctx, item_id)
         assert item.printer_id is None
-        assert item.waiting_reason == f"Waiting for filament: {_DEFICIT_TEXT} · priority in 38 h"
+        assert item.waiting_reason == f"{_short_clause('X1C-1')} · priority in 38 h"
         result.waiting.assert_not_awaited()
 
     @pytest.mark.asyncio
@@ -931,7 +934,9 @@ class TestMatcherShortIsMissing:
             patch.object(scheduler, "_is_printer_idle", MagicMock(return_value=True)),
         ):
             async with ctx.session_maker() as db:
-                return await scheduler._find_idle_printer_for_model(db, "X1C", set(), is_short=is_short, **kwargs)
+                return await scheduler._find_idle_printer_for_model(
+                    db, "X1C", set(), is_short=is_short, short_text=AsyncMock(return_value=_DEFICIT_TEXT), **kwargs
+                )
 
     @pytest.mark.asyncio
     async def test_default_keeps_the_short_fallback(self, ctx):
@@ -941,10 +946,7 @@ class TestMatcherShortIsMissing:
     async def test_short_printers_are_missing_not_a_fallback(self, ctx):
         printer_id, reason = await self._find(ctx, PrintScheduler(), {1, 2, 3}, short_is_missing=True)
         assert printer_id is None
-        assert reason == (
-            "Waiting for filament: X1C-1 (needs more filament); X1C-2 (needs more filament); "
-            "X1C-3 (needs more filament)"
-        )
+        assert reason == _short_clause("X1C-1", "X1C-2", "X1C-3")
 
     @pytest.mark.asyncio
     async def test_a_full_printer_still_wins(self, ctx):
@@ -1416,6 +1418,7 @@ class TestMatcherShortWording:
                     set(),
                     is_short=is_short,
                     short_is_missing=True,
+                    short_text=AsyncMock(return_value=_DEFICIT_TEXT),
                     filament_overrides=[{"slot_id": 1, "type": "PLA", "color": "#FF0000", "force_color_match": True}],
                     **kwargs,
                 )
@@ -1424,19 +1427,13 @@ class TestMatcherShortWording:
     async def test_short_printers_stay_out_of_the_colours_to_load(self, ctx):
         printer_id, reason = await self._find(ctx, PrintScheduler(), short={2, 3}, colour_missing={1})
         assert printer_id is None
-        assert reason == (
-            "No matching material/color. Waiting on PLA (Red) | "
-            "Waiting for filament: X1C-2 (needs more filament); X1C-3 (needs more filament)"
-        )
+        assert reason == (f"No matching material/color. Waiting on PLA (Red) | {_short_clause('X1C-2', 'X1C-3')}")
 
     @pytest.mark.asyncio
     async def test_only_short_printers_read_as_waiting_for_filament(self, ctx):
         printer_id, reason = await self._find(ctx, PrintScheduler(), short={1, 2, 3}, colour_missing=set())
         assert printer_id is None
-        assert reason == (
-            "Waiting for filament: X1C-1 (needs more filament); X1C-2 (needs more filament); "
-            "X1C-3 (needs more filament)"
-        )
+        assert reason == _short_clause("X1C-1", "X1C-2", "X1C-3")
 
     @pytest.mark.asyncio
     async def test_colours_alone_read_as_before(self, ctx):
@@ -1622,7 +1619,7 @@ class TestReservationAndPlateClear:
         ):
             reserved = await scheduler._reservable_printer_for_model(
                 None,
-                [SimpleNamespace(target_model="X1C", sliced_nozzle=None, extruder_nozzles=None)],
+                [SimpleNamespace(target_model="X1C", sliced_nozzle=None, extruder_nozzles=None, extruder_flows=None)],
                 set(),
                 SimpleNamespace(target_location=None, require_previous_success=False),
                 None,
@@ -1893,7 +1890,7 @@ class TestEveryFilamentWaitNamesItsFilaments:
 
         kwargs = result.waiting.await_args.kwargs
         assert kwargs["waiting_reason"] == "Waiting for filament: " + "; ".join(
-            f"X1C-{i} (needs more filament)" for i in (1, 2, 3)
+            f"X1C-{i}: PLA in A1 (40 g left, needs 120 g)" for i in (1, 2, 3)
         )
         # The three printers' A1 spools read the same: named once, as the pinned short wait names it.
         assert kwargs["filaments"] == [NotificationFilament(type="PLA", color_hex="B39DDBFF", slot="A1")]
@@ -1947,7 +1944,9 @@ class TestOnlyTheNamedPrintersFilaments:
         result = await _run(ctx, scheduler, short={3}, idle=lambda pid: pid == 3, extra_patches=patches)
 
         kwargs = result.waiting.await_args.kwargs
-        assert kwargs["waiting_reason"] == "Waiting for filament: X1C-3 (needs more filament) | Busy: X1C-2"
+        assert (
+            kwargs["waiting_reason"] == "Waiting for filament: X1C-3: PLA in A1 (40 g left, needs 120 g) | Busy: X1C-2"
+        )
         # The refill on X1C-3, not the red X1C-1 lacks: that printer is not in the reason.
         assert kwargs["filaments"] == [NotificationFilament(type="PLA", color_hex="FF0000FF", slot="A1")]
         assert filament_variables(kwargs["filaments"])["color_name"] == ""

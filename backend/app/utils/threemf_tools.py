@@ -1178,6 +1178,53 @@ def extract_extruder_nozzles_from_3mf(file_path: Path, plate_id: int | None = No
     return needed or None
 
 
+def extract_extruder_flows_from_3mf(file_path: Path, plate_id: int | None = None) -> dict[int, str] | None:
+    """The nozzle flow each extruder the plate prints with was sliced for (#4152).
+
+    Keyed by MQTT extruder id, like ``extract_extruder_nozzles_from_3mf``; the
+    value is the slicer's name (``"Standard"``, ``"High Flow"``,
+    ``"E3D High Flow"``, or another it writes, such as ``"Hybrid"`` for a
+    mixed hotend rack). Read from ``nozzle_volume_type`` in
+    ``project_settings.config``, which is what the printer compares at the
+    start. The per-extruder ``extruder_nozzle_volume_type`` is not used: Bambu
+    Studio writes Standard there whatever the flow.
+
+    A single-extruder file gives its one extruder. A file with several gives
+    the extruders its plate prints from, which only
+    ``extract_extruder_nozzles_from_3mf`` can tell, so None when it can't. An
+    unreadable file gives None. Never raises.
+    """
+    try:
+        with zipfile.ZipFile(file_path) as zf:
+            if "Metadata/project_settings.config" not in zf.namelist():
+                return None
+            data = json.loads(zf.read("Metadata/project_settings.config").decode())
+    except Exception as exc:
+        logger.warning("Failed to read nozzle flows from %s: %s", file_path, exc)
+        return None
+    if not isinstance(data, dict):
+        return None
+    flows = data.get("nozzle_volume_type")
+    if isinstance(flows, str):
+        flows = [flows]
+    if not isinstance(flows, list) or not flows or not all(isinstance(f, str) and f.strip() for f in flows):
+        return None
+    # Without a map only a single-extruder file says which extruder is which.
+    physical = data.get("physical_extruder_map") or (["0"] if len(flows) == 1 else None)
+    if not isinstance(physical, list) or len(physical) != len(flows):
+        return None
+    try:
+        by_id = {int(str(mqtt_id)): flow.strip() for mqtt_id, flow in zip(physical, flows, strict=True)}
+    except ValueError:
+        return None
+    if len(by_id) == 1:
+        return by_id
+    used = extract_extruder_nozzles_from_3mf(file_path, plate_id=plate_id)
+    if not used or any(extruder_id not in by_id for extruder_id in used):
+        return None
+    return {extruder_id: by_id[extruder_id] for extruder_id in used}
+
+
 @dataclass(frozen=True)
 class PlateMetadata:
     """Combined per-plate slice_info.config values from a single 3MF parse.

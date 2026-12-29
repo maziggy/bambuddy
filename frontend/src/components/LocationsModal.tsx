@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, MapPin, Plus, Loader2, Pencil, Trash2, X } from 'lucide-react';
 import { api, type StorageLocation } from '../api/client';
-import { parseMaxSpools } from '../utils/locationLabels';
+import { locationBranchIds, parseMaxSpools } from '../utils/locationLabels';
 import { Button } from './Button';
 import { ConfirmModal } from './ConfirmModal';
 import { useToast } from '../contexts/ToastContext';
@@ -36,6 +36,8 @@ export function LocationsModal({
   const [editing, setEditing] = useState<StorageLocation | null>(null);
   const [name, setName] = useState('');
   const [maxSpools, setMaxSpools] = useState('');
+  // '' = top level; otherwise the id of the location it sits in (#4164).
+  const [parentId, setParentId] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<StorageLocation | null>(null);
   const { data: locations = [], isLoading } = useQuery({
     queryKey: inventoryLocationsQueryKey,
@@ -70,10 +72,13 @@ export function LocationsModal({
       if (parsedMax === undefined) {
         throw new Error(t('locations.maxSpoolsInvalid'));
       }
+      // Only sent when set or changed: leaving it out keeps where a location sits.
+      const parent_id = parentId ? Number(parentId) : null;
       if (editing) {
-        return api.updateLocation(editing.id, { name: trimmed, max_spools: parsedMax });
+        const moved = parent_id !== (editing.parent_id ?? null);
+        return api.updateLocation(editing.id, { name: trimmed, max_spools: parsedMax, ...(moved ? { parent_id } : {}) });
       }
-      return api.createLocation({ name: trimmed, max_spools: parsedMax });
+      return api.createLocation({ name: trimmed, max_spools: parsedMax, ...(parent_id !== null ? { parent_id } : {}) });
     },
     onSuccess: (saved) => {
       showToast(t(editing ? 'locations.updated' : 'locations.created'), 'success');
@@ -98,6 +103,7 @@ export function LocationsModal({
       setEditing(null);
       setName('');
       setMaxSpools('');
+      setParentId('');
     },
     onError: (err: Error) => {
       showToast(err.message || t('locations.saveFailed'), 'error');
@@ -120,6 +126,7 @@ export function LocationsModal({
     setEditing(null);
     setName('');
     setMaxSpools('');
+    setParentId('');
     setEditorOpen(true);
   };
 
@@ -128,6 +135,7 @@ export function LocationsModal({
       setEditing(null);
       setName('');
       setMaxSpools('');
+      setParentId('');
       setEditorOpen(true);
     }
   }, [open, startCreating]);
@@ -136,6 +144,7 @@ export function LocationsModal({
     setEditing(location);
     setName(location.name);
     setMaxSpools(location.max_spools === null ? '' : String(location.max_spools));
+    setParentId(location.parent_id == null ? '' : String(location.parent_id));
     setEditorOpen(true);
   };
 
@@ -144,6 +153,7 @@ export function LocationsModal({
       setEditing(editLocation);
       setName(editLocation.name);
       setMaxSpools(editLocation.max_spools === null ? '' : String(editLocation.max_spools));
+      setParentId(editLocation.parent_id == null ? '' : String(editLocation.parent_id));
       setEditorOpen(true);
     }
   }, [open, editLocation]);
@@ -158,6 +168,7 @@ export function LocationsModal({
     setEditing(null);
     setName('');
     setMaxSpools('');
+    setParentId('');
   }, [saveMutation.isPending, startCreating, editLocation, onClose]);
 
   // Esc closes the inner editor first; if it's closed, Esc closes the outer
@@ -189,6 +200,10 @@ export function LocationsModal({
   const modalTitleId = 'locations-modal-title';
   const editorTitleId = 'location-editor-title';
 
+  // A location can't sit inside itself or anything below it.
+  const blockedParents = editing ? locationBranchIds(locations, editing.id) : new Set<number>();
+  const parentOptions = locations.filter((loc) => !blockedParents.has(loc.id));
+
   const editorForm = (
     <form onSubmit={handleSave}>
       <label className="block text-sm font-medium text-bambu-gray mb-1" htmlFor="location-name">
@@ -219,6 +234,22 @@ export function LocationsModal({
         onChange={(e) => setMaxSpools(e.target.value)}
       />
       <p className="text-xs text-bambu-gray mb-4">{t('locations.maxSpoolsHint')}</p>
+      <label className="block text-sm font-medium text-bambu-gray mb-1" htmlFor="location-parent">
+        {t('locations.parent')}
+      </label>
+      <select
+        id="location-parent"
+        className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:outline-none focus:border-bambu-green mb-4"
+        value={parentId}
+        onChange={(e) => setParentId(e.target.value)}
+      >
+        <option value="">{t('locations.parentNone')}</option>
+        {parentOptions.map((loc) => (
+          <option key={loc.id} value={String(loc.id)}>
+            {loc.path || loc.name}
+          </option>
+        ))}
+      </select>
       <div className="flex justify-end gap-2">
         <Button type="button" variant="secondary" onClick={closeEditor}>
           {t('common.cancel')}
@@ -321,7 +352,9 @@ export function LocationsModal({
                         }
                       }}
                     >
-                      <td className="px-4 py-3 text-white font-medium truncate">{loc.name}</td>
+                      <td className="px-4 py-3 text-white font-medium truncate" title={loc.path || loc.name}>
+                        {loc.path || loc.name}
+                      </td>
                       <td className="px-2 py-3 text-right text-bambu-gray">{sensorCountByLocation[loc.id] ?? 0}</td>
                       <td className="pl-[28px] pr-4 py-3 text-right text-bambu-gray">
                         {overBy > 0 ? (

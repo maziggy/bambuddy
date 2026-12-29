@@ -176,7 +176,13 @@ export function useCameraSwitching(
   const { showToast } = useToast();
   const queryClient = useQueryClient();
   const pending = usePendingSwitch(printerId);
-  const [awaitingFrame, setAwaitingFrame] = useState<{ camera: LiveviewCamera; elsewhere: boolean } | null>(null);
+  // ``until``: when the overlay goes at the latest, set with it, so the time
+  // counts from the switch, not from whenever the timer effect gets to run.
+  const [awaitingFrame, setAwaitingFrame] = useState<{
+    camera: LiveviewCamera;
+    elsewhere: boolean;
+    until: number;
+  } | null>(null);
   const reopenRef = useRef(reopenStream);
   useEffect(() => {
     reopenRef.current = reopenStream;
@@ -223,7 +229,7 @@ export function useCameraSwitching(
         localTargetRef.current =
           seenRef.current === active_camera ? null : { camera: active_camera, until: Date.now() + LATE_SWITCH_MS };
         if (!showsVideoRef.current) return;
-        setAwaitingFrame({ camera: active_camera, elsewhere: false });
+        setAwaitingFrame({ camera: active_camera, elsewhere: false, until: Date.now() + FIRST_FRAME_MAX_MS });
         reopenRef.current();
       }),
     [queryClient, printerId],
@@ -247,7 +253,7 @@ export function useCameraSwitching(
       return;
     }
     if (!showsVideoRef.current) return;
-    setAwaitingFrame({ camera: activeCamera, elsewhere: true });
+    setAwaitingFrame({ camera: activeCamera, elsewhere: true, until: Date.now() + FIRST_FRAME_MAX_MS });
     reopenRef.current();
     const last = elsewhereToasted.get(printerId);
     const now = Date.now();
@@ -259,7 +265,7 @@ export function useCameraSwitching(
 
   useEffect(() => {
     if (awaitingFrame === null) return;
-    const timer = setTimeout(() => setAwaitingFrame(null), FIRST_FRAME_MAX_MS);
+    const timer = setTimeout(() => setAwaitingFrame(null), Math.max(0, awaitingFrame.until - Date.now()));
     return () => clearTimeout(timer);
   }, [awaitingFrame]);
 

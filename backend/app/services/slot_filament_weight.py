@@ -28,7 +28,7 @@ import asyncio
 import logging
 import math
 import time
-from collections.abc import Awaitable, Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping, MutableMapping
 from typing import Any, NamedTuple
 
 from backend.app.utils.tag_normalization import is_bambu_tray_uuid
@@ -136,6 +136,24 @@ def tray_tags(tray: Mapping[str, Any] | None) -> set[str]:
     if len(uid) == 16 and uid[:8].strip("0"):
         tags.add(uid[:8])
     return tags
+
+
+_NO_TAG_UID = "0" * 16
+_NO_TRAY_UUID = "0" * 32
+
+
+def forget_tray_tag(tray: MutableMapping[str, Any] | None) -> bool:
+    """Drop the RFID tag Bambuddy keeps for a tray; True when it had one (#4160).
+
+    The tray merge keeps a tag until the slot is seen empty, so a tag the
+    printer stopped reporting outlives the spool it was read from. The
+    printer's next report with a tag brings a real one back.
+    """
+    if not isinstance(tray, MutableMapping) or not tray_tags(tray):
+        return False
+    tray["tag_uid"] = _NO_TAG_UID
+    tray["tray_uuid"] = _NO_TRAY_UUID
+    return True
 
 
 def spool_tags(spool: Mapping[str, Any]) -> set[str]:

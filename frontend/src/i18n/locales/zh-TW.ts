@@ -3641,6 +3641,7 @@ export default {
       customHoursLabel: '自訂工作階段有效期（小時）',
       hoursSuffix: '小時',
       warning: '較長的工作階段會削弱自動登出保護。僅建議在受信任的單一使用者部署中使用。',
+      appliesNextSignIn: '從下次登入起生效。如需立即生效，請登出後重新登入。',
     },
 
     // OIDC provider settings
@@ -4034,7 +4035,7 @@ export default {
     passwordPlaceholder: '輸入您的密碼',
     signIn: '登入',
     signingIn: '登入中...',
-    rememberMe: '記住我',
+    rememberMe: '在此裝置上保持登入',
     forgotPassword: '忘記密碼？',
     autologinFailed: '自動SSO登入失敗。請在下方選擇一個提供者以繼續。',
     localDisabledNotice: '本機登入已停用。請使用下方的SSO提供者之一。',

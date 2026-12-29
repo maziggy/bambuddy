@@ -3597,6 +3597,7 @@ export default {
       customHoursLabel: 'Durée de session personnalisée en heures',
       hoursSuffix: 'heures',
       warning: 'Les sessions plus longues réduisent la protection de déconnexion automatique. Recommandé uniquement pour les déploiements mono-utilisateur de confiance.',
+      appliesNextSignIn: "S'applique à partir de votre prochaine connexion. Déconnectez-vous puis reconnectez-vous pour l'utiliser dès maintenant.",
     },
 
     // OIDC provider settings
@@ -4035,7 +4036,7 @@ export default {
     passwordPlaceholder: 'Entrez votre mot de passe',
     signIn: 'Se connecter',
     signingIn: 'Connexion...',
-    rememberMe: 'Se souvenir de moi',
+    rememberMe: 'Rester connecté sur cet appareil',
     forgotPassword: 'Mot de passe oublié ?',
     autologinFailed: 'La connexion SSO automatique a échoué. Choisissez un fournisseur ci-dessous pour continuer.',
     localDisabledNotice: 'La connexion locale est désactivée. Utilisez l\'un des fournisseurs SSO ci-dessous.',

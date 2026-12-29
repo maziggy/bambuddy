@@ -3657,6 +3657,7 @@ export default {
       customHoursLabel: 'Duración de sesión personalizada en horas',
       hoursSuffix: 'horas',
       warning: 'Las sesiones más largas reducen la protección de cierre automático. Recomendado solo para implementaciones de usuario único en entornos de confianza.',
+      appliesNextSignIn: 'Se aplica a partir de tu próximo inicio de sesión. Cierra la sesión y vuelve a iniciarla para usarlo ahora.',
     },
 
     // OIDC provider settings
@@ -4049,7 +4050,7 @@ export default {
     passwordPlaceholder: 'Introduzca su contraseña',
     signIn: 'Iniciar sesión',
     signingIn: 'Iniciando sesión...',
-    rememberMe: 'Recordarme',
+    rememberMe: 'Mantener la sesión iniciada en este dispositivo',
     forgotPassword: '¿Olvidó su contraseña?',
     autologinFailed: 'El inicio de sesión SSO automático falló. Elija un proveedor abajo para continuar.',
     localDisabledNotice: 'El inicio de sesión local está deshabilitado. Use uno de los proveedores SSO de abajo.',

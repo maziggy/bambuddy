@@ -3654,6 +3654,7 @@ export default {
       customHoursLabel: 'カスタムセッション有効期間（時間）',
       hoursSuffix: '時間',
       warning: '長いセッションは自動ログアウト保護を弱めます。信頼できる単一ユーザー環境でのみ推奨されます。',
+      appliesNextSignIn: '次回のログインから適用されます。今すぐ使うには、一度ログアウトしてから再度ログインしてください。',
     },
 
     // OIDC provider settings
@@ -4047,7 +4048,7 @@ export default {
     passwordPlaceholder: 'パスワードを入力',
     signIn: 'サインイン',
     signingIn: 'ログイン中...',
-    rememberMe: 'ログイン状態を保持する',
+    rememberMe: 'このデバイスでログイン状態を保持する',
     forgotPassword: 'パスワードをお忘れですか？',
     autologinFailed: 'SSOへの自動サインインに失敗しました。下から続行するプロバイダーを選択してください。',
     localDisabledNotice: 'ローカルサインインは無効化されています。下のSSOプロバイダーをご利用ください。',

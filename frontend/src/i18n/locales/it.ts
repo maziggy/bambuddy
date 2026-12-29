@@ -3596,6 +3596,7 @@ export default {
       customHoursLabel: 'Durata personalizzata della sessione in ore',
       hoursSuffix: 'ore',
       warning: 'Le sessioni più lunghe riducono la protezione di disconnessione automatica. Consigliato solo per installazioni mono-utente attendibili.',
+      appliesNextSignIn: 'Vale dal prossimo accesso. Esci e accedi di nuovo per usarlo subito.',
     },
 
     // OIDC provider settings
@@ -4034,7 +4035,7 @@ export default {
     passwordPlaceholder: 'Inserisci la password',
     signIn: 'Accedi',
     signingIn: 'Accesso in corso...',
-    rememberMe: 'Ricordami',
+    rememberMe: 'Resta connesso su questo dispositivo',
     forgotPassword: 'Hai dimenticato la password?',
     autologinFailed: 'Accesso SSO automatico fallito. Scegli un provider qui sotto per continuare.',
     localDisabledNotice: 'L\'accesso locale è disabilitato. Usa uno dei provider SSO qui sotto.',

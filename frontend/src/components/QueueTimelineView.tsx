@@ -207,11 +207,31 @@ export function QueueTimelineView({
       if (!hasActive && !firstScheduledOk) continue;
 
       let chainEnd = chainEndByLane.get(lk) ?? nowMs;
-      for (const item of items) {
-        const scheduled = parseUTCDate(item.scheduled_time);
-        if (scheduled && scheduled.getTime() <= sixMonthsFromNow) {
-          chainEnd = Math.max(chainEnd, scheduled.getTime());
+      const remaining = [...items];
+      while (remaining.length > 0) {
+        // Mirror scheduler eligibility: pick the first job that is already due
+        // (unscheduled or scheduled <= chainEnd) before jumping ahead to a
+        // future scheduled job and leaving idle time in the lane.
+        let pickIdx = remaining.findIndex((candidate) => {
+          const sched = parseUTCDate(candidate.scheduled_time);
+          if (!sched || sched.getTime() > sixMonthsFromNow) return true;
+          return sched.getTime() <= chainEnd;
+        });
+        if (pickIdx === -1) {
+          let earliestMs = Infinity;
+          for (let i = 0; i < remaining.length; i++) {
+            const sched = parseUTCDate(remaining[i].scheduled_time);
+            const schedMs = sched ? sched.getTime() : Infinity;
+            if (schedMs < earliestMs) {
+              earliestMs = schedMs;
+              pickIdx = i;
+            }
+          }
+          if (earliestMs < Infinity) {
+            chainEnd = Math.max(chainEnd, earliestMs);
+          }
         }
+        const [item] = remaining.splice(pickIdx === -1 ? 0 : pickIdx, 1);
         const duration = (item.print_time_seconds || 3600) * 1000;
         result.push({
           item,

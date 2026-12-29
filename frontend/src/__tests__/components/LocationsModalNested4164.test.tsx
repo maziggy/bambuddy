@@ -65,7 +65,7 @@ describe('LocationsModal — nested locations', () => {
     const user = userEvent.setup();
     vi.mocked(api.createLocation).mockResolvedValue(loc(14, 'Shelf 3', 'Garage / Rack 1 / Shelf 3', 11));
     renderModal({ startCreating: true });
-    await user.type(screen.getByRole('textbox'), 'Shelf 3');
+    await user.type(screen.getByLabelText(/name|locations\.name/i), 'Shelf 3');
     await waitFor(() => expect(within(parentSelect()).getByRole('option', { name: 'Garage / Rack 1' })).toBeInTheDocument());
     await user.selectOptions(parentSelect(), '11');
     await user.click(screen.getByRole('button', { name: /save/i }));

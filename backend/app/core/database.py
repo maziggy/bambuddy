@@ -5519,6 +5519,8 @@ async def _run_migrations(conn):
         conn, "ALTER TABLE locations ADD COLUMN parent_id INTEGER REFERENCES locations(id) ON DELETE SET NULL"
     )
     await _safe_execute(conn, "CREATE INDEX IF NOT EXISTS ix_locations_parent_id ON locations (parent_id)")
+    # Optional WLED strip settings for the filament-search highlight on a location.
+    await _safe_execute(conn, "ALTER TABLE locations ADD COLUMN wled_config JSON")
     await _safe_execute(conn, "CREATE UNIQUE INDEX IF NOT EXISTS ix_locations_name_key ON locations (name_key)")
     await _safe_execute(conn, "ALTER TABLE spool ADD COLUMN location_id INTEGER REFERENCES locations(id)")
     await _safe_execute(conn, "CREATE INDEX IF NOT EXISTS ix_spool_location_id ON spool (location_id)")

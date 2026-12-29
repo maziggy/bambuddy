@@ -2445,6 +2445,20 @@ export default {
 
   // Settings page
   wled: {
+    spoolSearch: {
+      title: "料盤搜尋高亮",
+      description: "搜尋耗材庫存時，符合的料盤會在其儲存位置設定的 WLED 燈條上亮起。印表機狀態預設保持不變。",
+      optionsSection: "高亮選項",
+      enabled: "啟用料盤搜尋高亮",
+      brightness: "亮度",
+      color: "高亮顏色",
+      spoolColor: "使用料盤顏色",
+      hint: "請在 Filament → 存放 中為每個儲存位置設定 LED（控制器網址、區段、起始 LED 與 LED 數量）。當多個符合的料盤共用同一位置時，該位置會以高亮顏色亮起。",
+      saved: "料盤搜尋設定已儲存",
+      saveError: "無法儲存料盤搜尋設定",
+      loadError: "無法載入料盤搜尋設定。",
+      retry: "重試",
+    },
     connectionSection: '連線', mappingSection: '狀態對應', testConnection: '測試連線', notTested: '尚未測試', connected: '已連線至 WLED{{name}}{{version}}', notReachable: '無法連線至 WLED。', testPreset: '測試', presetTested: '預設已啟用', presetTestFailed: '無法啟用預設', mappingSummary: '已設定狀態: {{configured}} · 已停用狀態: {{disabled}}',
     title: 'WLED', description: '顏色、效果與預設均直接在 WLED 中管理。Bambuddy 僅將印表機狀態對應至現有預設。',
     printer: '印表機', enabled: '啟用 WLED 整合', baseUrl: 'WLED 網址', loadPresets: '載入預設', online: '已載入 {{count}} 個預設', offlineHint: 'WLED 無法使用。已儲存的預設 ID 將保留。', noPrinters: '尚未設定印表機。', noPreset: '已停用 — 無預設', savedUnavailable: '已儲存預設 {{id}} — 目前無法使用', finishedTimeout: '完成逾時（秒）', finishedTimeoutHint: '時間到後由完成預設切換至閒置預設。設為 0 可停用。', saved: 'WLED 設定已儲存', saveError: '無法儲存 WLED 設定',
@@ -5919,6 +5933,15 @@ export default {
     moveAria: '將線軸{{id}}移動到其他位置',
   },
   locations: {
+    wledHint: "選用：當耗材搜尋在此位置找到料盤時，在 WLED 燈條上顯示此位置。將網址留空即可停用。",
+    wledSegment: "WLED 區段",
+    wledFirstLed: "起始 LED",
+    wledLedCount: "LED 數量",
+    wledRangeHint: "起始 LED 與 LED 數量皆相對於 WLED 區段（從 0 開始）。",
+    wledInvalid: "請檢查 WLED 數值：區段 0–31、起始 LED 0–1199、LED 數量 1–1200，且起始 LED + LED 數量不得超過 1200。",
+    wledTesting: "正在測試…",
+    wledTestOk: "已連線到 WLED{{name}}{{version}}{{leds}}",
+    wledLedsCount: "共 {{count}} 個 LED",
     title: '儲存位置',
     subtitle: '管理貨架、抽屜等線軸實體存放位置',
     add: '新增位置',

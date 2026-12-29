@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, Boxes, Loader2, MapPin, Pencil, Search } from 'lucide-react';
+import { AlertTriangle, Boxes, Lightbulb, Loader2, MapPin, Pencil, Search } from 'lucide-react';
 import { api, type InventorySpool, type LocationHASensorReading, type StorageLocation } from '../api/client';
 import { Button } from './Button';
 import { FilamentSwatch } from './FilamentSwatch';
@@ -374,6 +374,12 @@ export function StorageTab({
                       <MapPin className="w-4 h-4 text-bambu-green flex-shrink-0" />
                     )}
                     <span className="truncate">{isUnassigned ? t('storage.unassigned') : box.name}</span>
+                    {location?.wled_config && (
+                      <Lightbulb
+                        className="w-3.5 h-3.5 text-yellow-400 flex-shrink-0"
+                        aria-label={t('wled.title')}
+                      />
+                    )}
                   </h2>
                   <div className="flex items-center gap-2 flex-shrink-0">
                     <span

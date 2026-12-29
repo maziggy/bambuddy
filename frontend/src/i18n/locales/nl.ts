@@ -2464,6 +2464,20 @@ export default {
 
   // Settings page
   wled: {
+    spoolSearch: {
+      title: "Spoolzoekopdracht markeren",
+      description: "Terwijl je de filamentvoorraad doorzoekt, lichten overeenkomende spoelen op op de WLED-strip die op hun opslaglocatie is ingesteld. Voorinstellingen voor de printerstatus blijven ongewijzigd.",
+      optionsSection: "Markeringsopties",
+      enabled: "Markering van spoolzoekopdracht inschakelen",
+      brightness: "Helderheid",
+      color: "Markeringskleur",
+      spoolColor: "Spoelkleur gebruiken",
+      hint: "Stel de LED's per opslaglocatie in onder Filament → Opslag (controller-URL, segment, eerste LED en aantal LED's). Delen meerdere overeenkomende spoelen één locatie, dan licht die op in de markeringskleur.",
+      saved: "Markeringsinstellingen opgeslagen",
+      saveError: "Markeringsinstellingen konden niet worden opgeslagen",
+      loadError: "Markeringsinstellingen konden niet worden geladen.",
+      retry: "Opnieuw proberen",
+    },
     connectionSection: 'Verbinding', mappingSection: 'Statustoewijzing', testConnection: 'Verbinding testen', notTested: 'Niet getest', connected: 'Verbonden met WLED{{name}}{{version}}', notReachable: 'Kan geen verbinding maken met WLED.', testPreset: 'Testen', presetTested: 'Preset geactiveerd', presetTestFailed: 'Preset kon niet worden geactiveerd', mappingSummary: 'Geconfigureerde statussen: {{configured}} · Uitgeschakelde statussen: {{disabled}}',
     title: 'WLED', description: 'Kleuren, effecten en presets worden rechtstreeks in WLED beheerd. Bambuddy koppelt alleen printerstatussen aan bestaande presets.',
     printer: 'Printer', enabled: 'WLED-integratie inschakelen', baseUrl: 'WLED-URL', loadPresets: 'Presets laden', online: '{{count}} presets geladen', offlineHint: 'WLED is niet bereikbaar. Opgeslagen preset-ID’s blijven behouden.', noPrinters: 'Geen printers geconfigureerd.', noPreset: 'Uitgeschakeld — geen preset', savedUnavailable: 'Opgeslagen preset {{id}} — niet beschikbaar', finishedTimeout: 'Time-out na voltooiing (seconden)', finishedTimeoutHint: 'Schakel daarna van Voltooid naar de Inactief-preset. 0 schakelt dit uit.', saved: 'WLED-instellingen opgeslagen', saveError: 'WLED-instellingen konden niet worden opgeslagen',
@@ -5967,6 +5981,15 @@ export default {
     moveAria: 'Spoel {{id}} naar een andere opslaglocatie verplaatsen',
   },
   locations: {
+    wledHint: "Optioneel: deze locatie op een WLED-strip tonen wanneer de filamentzoekopdracht hier spoelen vindt. Laat de URL leeg om dit uit te schakelen.",
+    wledSegment: "WLED-segment",
+    wledFirstLed: "Eerste LED",
+    wledLedCount: "Aantal LED's",
+    wledRangeHint: "De eerste LED en het aantal LED's zijn relatief ten opzichte van het WLED-segment (0-gebaseerd).",
+    wledInvalid: "Controleer de WLED-waarden: segment 0–31, eerste LED 0–1199, LED's 1–1200 en eerste LED + LED's maximaal 1200.",
+    wledTesting: "Bezig met testen…",
+    wledTestOk: "Verbonden met WLED{{name}}{{version}}{{leds}}",
+    wledLedsCount: "{{count}} LED's in totaal",
     title: 'Opslaglocaties',
     subtitle: 'Beheer planken, laden en andere fysieke opslagplekken voor je spoelen',
     add: 'Locatie toevoegen',

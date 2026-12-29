@@ -1,13 +1,21 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, MapPin, Plus, Loader2, Pencil, Trash2, X } from 'lucide-react';
-import { api, type StorageLocation } from '../api/client';
+import { AlertTriangle, CheckCircle2, Lightbulb, MapPin, Plus, Loader2, Pencil, Trash2, X, XCircle } from 'lucide-react';
+import { api, ApiError, type LocationWLEDConfig, type StorageLocation, type WLEDSpoolConnectionInfo } from '../api/client';
 import { locationBranchIds, parseMaxSpools } from '../utils/locationLabels';
 import { Button } from './Button';
 import { ConfirmModal } from './ConfirmModal';
 import { useToast } from '../contexts/ToastContext';
 import { inventoryLocationsQueryKey, invalidateInventoryLocations } from '../utils/inventoryQueries';
+
+type WledTestState =
+  | { state: 'testing' }
+  | { state: 'ok'; info: WLEDSpoolConnectionInfo }
+  | { state: 'error'; message: string };
+
+const MAX_WLED_SEGMENT = 31;
+const MAX_WLED_LEDS = 1200;
 
 interface LocationsModalProps {
   open: boolean;
@@ -38,6 +46,13 @@ export function LocationsModal({
   const [maxSpools, setMaxSpools] = useState('');
   // '' = top level; otherwise the id of the location it sits in (#4164).
   const [parentId, setParentId] = useState('');
+  const [wledUrl, setWledUrl] = useState('');
+  const [wledSegment, setWledSegment] = useState('0');
+  const [wledFirstLed, setWledFirstLed] = useState('0');
+  const [wledLedCount, setWledLedCount] = useState('');
+  const [wledTest, setWledTest] = useState<WledTestState | null>(null);
+  const wledUrlRef = useRef(wledUrl);
+  wledUrlRef.current = wledUrl;
   const [deleteTarget, setDeleteTarget] = useState<StorageLocation | null>(null);
   const { data: locations = [], isLoading } = useQuery({
     queryKey: inventoryLocationsQueryKey,
@@ -64,6 +79,64 @@ export function LocationsModal({
     queryClient.invalidateQueries({ queryKey: ['locationHaSensorReadings'] });
   };
 
+  const resetWledFields = useCallback((config: LocationWLEDConfig | null | undefined) => {
+    setWledUrl(config?.url ?? '');
+    setWledSegment(String(config?.segment ?? 0));
+    setWledFirstLed(String(config?.first_led ?? 0));
+    setWledLedCount(config ? String(config.led_count) : '');
+    setWledTest(null);
+  }, []);
+
+  const parseWledConfig = (): LocationWLEDConfig | null => {
+    const url = wledUrl.trim();
+    if (!url) return null;
+    const parseIntField = (value: string) => (value.trim() === '' ? Number.NaN : Number.parseInt(value, 10));
+    const segment = parseIntField(wledSegment);
+    const firstLed = parseIntField(wledFirstLed);
+    const ledCount = parseIntField(wledLedCount);
+    if (
+      !Number.isInteger(segment) || segment < 0 || segment > MAX_WLED_SEGMENT
+      || !Number.isInteger(firstLed) || firstLed < 0
+      || !Number.isInteger(ledCount) || ledCount < 1
+      || firstLed + ledCount > MAX_WLED_LEDS
+    ) {
+      throw new Error(t('locations.wledInvalid'));
+    }
+    return { url, segment, first_led: firstLed, led_count: ledCount };
+  };
+
+  const testWledConnection = async () => {
+    const url = wledUrl.trim();
+    if (!url) return;
+    setWledTest({ state: 'testing' });
+    try {
+      const info = await api.testWledSpoolConnection(url);
+      if (wledUrlRef.current.trim() !== url) return;
+      setWledTest({ state: 'ok', info });
+    } catch (err) {
+      if (wledUrlRef.current.trim() !== url) return;
+      if (err instanceof ApiError && err.status === 422) {
+        setWledTest({ state: 'error', message: err.message });
+        showToast(err.message, 'error');
+      } else {
+        setWledTest({ state: 'error', message: t('wled.notReachable') });
+      }
+    }
+  };
+
+  const wledTestText = (test: WledTestState): string => {
+    if (test.state === 'ok') {
+      const { info } = test;
+      return t('locations.wledTestOk', {
+        name: info.name ? ` (${info.name})` : '',
+        version: info.version ? ` · v${info.version}` : '',
+        leds: info.leds != null ? ` · ${t('locations.wledLedsCount', { count: info.leds })}` : '',
+      });
+    }
+    if (test.state === 'testing') return t('locations.wledTesting');
+    return test.message;
+  };
+
   const saveMutation = useMutation({
     mutationFn: async () => {
       const trimmed = name.trim();
@@ -72,13 +145,27 @@ export function LocationsModal({
       if (parsedMax === undefined) {
         throw new Error(t('locations.maxSpoolsInvalid'));
       }
+      const wledConfig = parseWledConfig();
+      // Only sent when set or changed: leaving it out keeps the stored settings
+      // (for WLED, an explicit null clears them).
+      const wledField = wledConfig !== null || editing?.wled_config ? { wled_config: wledConfig } : {};
       // Only sent when set or changed: leaving it out keeps where a location sits.
       const parent_id = parentId ? Number(parentId) : null;
       if (editing) {
         const moved = parent_id !== (editing.parent_id ?? null);
-        return api.updateLocation(editing.id, { name: trimmed, max_spools: parsedMax, ...(moved ? { parent_id } : {}) });
+        return api.updateLocation(editing.id, {
+          name: trimmed,
+          max_spools: parsedMax,
+          ...wledField,
+          ...(moved ? { parent_id } : {}),
+        });
       }
-      return api.createLocation({ name: trimmed, max_spools: parsedMax, ...(parent_id !== null ? { parent_id } : {}) });
+      return api.createLocation({
+        name: trimmed,
+        max_spools: parsedMax,
+        ...wledField,
+        ...(parent_id !== null ? { parent_id } : {}),
+      });
     },
     onSuccess: (saved) => {
       showToast(t(editing ? 'locations.updated' : 'locations.created'), 'success');
@@ -104,6 +191,7 @@ export function LocationsModal({
       setName('');
       setMaxSpools('');
       setParentId('');
+      resetWledFields(null);
     },
     onError: (err: Error) => {
       showToast(err.message || t('locations.saveFailed'), 'error');
@@ -127,6 +215,7 @@ export function LocationsModal({
     setName('');
     setMaxSpools('');
     setParentId('');
+    resetWledFields(null);
     setEditorOpen(true);
   };
 
@@ -136,15 +225,17 @@ export function LocationsModal({
       setName('');
       setMaxSpools('');
       setParentId('');
+      resetWledFields(null);
       setEditorOpen(true);
     }
-  }, [open, startCreating]);
+  }, [open, startCreating, resetWledFields]);
 
   const openEdit = (location: StorageLocation) => {
     setEditing(location);
     setName(location.name);
     setMaxSpools(location.max_spools === null ? '' : String(location.max_spools));
     setParentId(location.parent_id == null ? '' : String(location.parent_id));
+    resetWledFields(location.wled_config);
     setEditorOpen(true);
   };
 
@@ -154,9 +245,10 @@ export function LocationsModal({
       setName(editLocation.name);
       setMaxSpools(editLocation.max_spools === null ? '' : String(editLocation.max_spools));
       setParentId(editLocation.parent_id == null ? '' : String(editLocation.parent_id));
+      resetWledFields(editLocation.wled_config);
       setEditorOpen(true);
     }
-  }, [open, editLocation]);
+  }, [open, editLocation, resetWledFields]);
 
   const closeEditor = useCallback(() => {
     if (saveMutation.isPending) return;
@@ -169,7 +261,8 @@ export function LocationsModal({
     setName('');
     setMaxSpools('');
     setParentId('');
-  }, [saveMutation.isPending, startCreating, editLocation, onClose]);
+    resetWledFields(null);
+  }, [saveMutation.isPending, startCreating, editLocation, onClose, resetWledFields]);
 
   // Esc closes the inner editor first; if it's closed, Esc closes the outer
   // modal — but only when neither save nor delete is mid-flight, so a stray
@@ -250,6 +343,107 @@ export function LocationsModal({
           </option>
         ))}
       </select>
+
+      <div className="mb-4 pt-4 border-t border-bambu-dark-tertiary space-y-3">
+        <h4 className="flex items-center gap-2 text-sm font-medium text-white">
+          <Lightbulb className="w-4 h-4 text-yellow-400" />
+          {t('wled.title')}
+        </h4>
+        <p className="text-xs text-bambu-gray">{t('locations.wledHint')}</p>
+
+        <label className="block" htmlFor="location-wled-url">
+          <span className="block text-xs text-bambu-gray mb-1">{t('wled.baseUrl')}</span>
+          <div className="flex flex-wrap gap-2">
+            <input
+              id="location-wled-url"
+              type="url"
+              value={wledUrl}
+              onChange={(e) => {
+                setWledUrl(e.target.value);
+                setWledTest(null);
+              }}
+              placeholder="http://192.168.1.50"
+              className="min-w-0 flex-1 px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:outline-none focus:border-bambu-green"
+            />
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => void testWledConnection()}
+              disabled={!wledUrl.trim() || wledTest?.state === 'testing'}
+            >
+              {wledTest?.state === 'testing' ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4" />
+              )}
+              {t('wled.testConnection')}
+            </Button>
+          </div>
+        </label>
+
+        {wledTest && (
+          <div aria-live="polite" className="flex items-start gap-2 text-sm">
+            {wledTest.state === 'ok' && (
+              <>
+                <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-green-400" />
+                <span className="text-green-400">{wledTestText(wledTest)}</span>
+              </>
+            )}
+            {wledTest.state === 'error' && (
+              <>
+                <XCircle className="w-4 h-4 mt-0.5 shrink-0 text-red-400" />
+                <span className="text-red-400">{wledTestText(wledTest)}</span>
+              </>
+            )}
+            {wledTest.state === 'testing' && <span className="text-bambu-gray">{wledTestText(wledTest)}</span>}
+          </div>
+        )}
+
+        <div className="grid grid-cols-3 gap-2">
+          <label className="block" htmlFor="location-wled-segment">
+            <span className="block text-xs text-bambu-gray mb-1">{t('locations.wledSegment')}</span>
+            <input
+              id="location-wled-segment"
+              type="number"
+              min={0}
+              max={MAX_WLED_SEGMENT}
+              step={1}
+              value={wledSegment}
+              onChange={(e) => setWledSegment(e.target.value)}
+              className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:outline-none focus:border-bambu-green"
+            />
+          </label>
+          <label className="block" htmlFor="location-wled-first-led">
+            <span className="block text-xs text-bambu-gray mb-1">{t('locations.wledFirstLed')}</span>
+            <input
+              id="location-wled-first-led"
+              type="number"
+              min={0}
+              max={MAX_WLED_LEDS - 1}
+              step={1}
+              value={wledFirstLed}
+              onChange={(e) => setWledFirstLed(e.target.value)}
+              className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:outline-none focus:border-bambu-green"
+            />
+          </label>
+          <label className="block" htmlFor="location-wled-led-count">
+            <span className="block text-xs text-bambu-gray mb-1">{t('locations.wledLedCount')}</span>
+            <input
+              id="location-wled-led-count"
+              type="number"
+              min={1}
+              max={MAX_WLED_LEDS}
+              step={1}
+              value={wledLedCount}
+              onChange={(e) => setWledLedCount(e.target.value)}
+              className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:outline-none focus:border-bambu-green"
+            />
+          </label>
+        </div>
+        <p className="text-xs text-bambu-gray">{t('locations.wledRangeHint')}</p>
+      </div>
+
       <div className="flex justify-end gap-2">
         <Button type="button" variant="secondary" onClick={closeEditor}>
           {t('common.cancel')}
@@ -267,7 +461,7 @@ export function LocationsModal({
       <div className="fixed inset-0 z-50 flex items-center justify-center">
         <div className="absolute inset-0 bg-black/60" onClick={closeEditor} />
         <div
-          className="relative w-full max-w-md mx-4 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-xl p-6 shadow-2xl"
+          className="relative w-full max-w-lg mx-4 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-xl p-6 shadow-2xl"
           role="dialog"
           aria-modal="true"
           aria-labelledby={editorTitleId}
@@ -353,7 +547,12 @@ export function LocationsModal({
                       }}
                     >
                       <td className="px-4 py-3 text-white font-medium truncate" title={loc.path || loc.name}>
-                        {loc.path || loc.name}
+                        <span className="inline-flex items-center gap-1.5 min-w-0 max-w-full">
+                          <span className="truncate">{loc.path || loc.name}</span>
+                          {loc.wled_config && (
+                            <Lightbulb className="w-3.5 h-3.5 text-yellow-400 shrink-0" aria-label={t('wled.title')} />
+                          )}
+                        </span>
                       </td>
                       <td className="px-2 py-3 text-right text-bambu-gray">{sensorCountByLocation[loc.id] ?? 0}</td>
                       <td className="pl-[28px] pr-4 py-3 text-right text-bambu-gray">
@@ -407,7 +606,7 @@ export function LocationsModal({
         <div className="fixed inset-0 z-[60] flex items-center justify-center">
           <div className="absolute inset-0 bg-black/60" onClick={closeEditor} />
           <div
-            className="relative w-full max-w-md mx-4 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-xl p-6 shadow-2xl"
+            className="relative w-full max-w-lg mx-4 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-xl p-6 shadow-2xl"
             role="dialog"
             aria-modal="true"
             aria-labelledby={editorTitleId}

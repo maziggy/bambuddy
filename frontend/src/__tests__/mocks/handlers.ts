@@ -540,6 +540,19 @@ export const handlers = [
   http.get('/api/v1/inventory/colors', () => HttpResponse.json([])),
   http.get('/api/v1/inventory/locations', () => HttpResponse.json([])),
   http.get('/api/v1/inventory/spools', () => HttpResponse.json([])),
+  http.get('/api/v1/inventory/wled-search/config', () => HttpResponse.json({
+    enabled: false,
+    brightness: 100,
+    color: '#00E676',
+    spool_color: false,
+  })),
+  http.put('/api/v1/inventory/wled-search/config', async ({ request }) => HttpResponse.json(await request.json())),
+  http.post('/api/v1/inventory/wled-search/highlight', () => HttpResponse.json({
+    active: false, matched_spools: 0, located_spools: 0, locations: [],
+  })),
+  http.post('/api/v1/inventory/wled-search/clear', () => HttpResponse.json({
+    active: false, matched_spools: 0, located_spools: 0, locations: [],
+  })),
   http.get('/api/v1/library/folders', () => HttpResponse.json([])),
   http.get('/api/v1/library/folders/by-archive/:id', () => HttpResponse.json([])),
   http.get('/api/v1/maintenance/overview', () => HttpResponse.json([])),

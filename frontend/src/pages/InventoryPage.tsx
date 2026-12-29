@@ -51,6 +51,9 @@ import { useUiSettings } from '../hooks/useUiSettings';
 import { locationBranchIds } from '../utils/locationLabels';
 
 type ArchiveFilter = 'active' | 'archived';
+/** The open Filament search refreshes its location highlight this often (server expiry is 2 min). */
+const WLED_HIGHLIGHT_REFRESH_MS = 60_000;
+
 type UsageFilter = 'all' | 'used' | 'new' | 'lowstock';
 type ViewMode = 'table' | 'cards' | 'forecast';
 type SortDirection = 'asc' | 'desc';
@@ -1526,6 +1529,50 @@ function InventoryPage({
 
     return filtered;
   }, [spools, archiveFilter, usageFilter, materialFilter, brandFilter, categoryFilter, materialNumberFilter, supplierFilter, spoolFilter, stockFilter, storageLocationFilter, search, lowStockThreshold, storageLocations, colorCatalogVersion]);
+
+  // WLED filament search: light up the spools that currently match the search
+  // on the WLED strip configured on their storage location. The search text is
+  // the trigger; clearing the search or leaving the page releases the
+  // highlight. While a search stays open the highlight is refreshed every
+  // minute so the server-side expiry (2 minutes) does not clear it.
+  const wledSearchActive = search.trim().length > 0;
+  const wledHighlightSpools = useMemo(
+    () => (wledSearchActive
+      ? filteredSpools.map((spool) => ({
+          id: spool.id,
+          location_id: spool.location_id ?? null,
+          rgba: spool.rgba ?? null,
+        }))
+      : []),
+    [wledSearchActive, filteredSpools],
+  );
+  const wledHighlightSentRef = useRef(false);
+  useEffect(() => {
+    if (wledHighlightSpools.length === 0) {
+      const timer = window.setTimeout(() => {
+        wledHighlightSentRef.current = false;
+        api.highlightWledSpools([]).catch(() => {});
+      }, 180);
+      return () => window.clearTimeout(timer);
+    }
+    const send = () => {
+      wledHighlightSentRef.current = true;
+      api.highlightWledSpools(wledHighlightSpools).catch(() => {});
+    };
+    const timer = window.setTimeout(send, 180);
+    const refresh = window.setInterval(() => {
+      api.highlightWledSpools(wledHighlightSpools).catch(() => {});
+    }, WLED_HIGHLIGHT_REFRESH_MS);
+    return () => {
+      window.clearTimeout(timer);
+      window.clearInterval(refresh);
+    };
+  }, [wledHighlightSpools]);
+  useEffect(() => () => {
+    if (!wledHighlightSentRef.current) return;
+    wledHighlightSentRef.current = false;
+    api.highlightWledSpools([]).catch(() => {});
+  }, []);
 
   // Reset page on filter changes
   const resetPage = () => setPageIndex(0);

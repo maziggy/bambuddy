@@ -2447,6 +2447,20 @@ export default {
 
   // Ayarlar sayfası
   wled: {
+    spoolSearch: {
+      title: "Makara arama vurgulaması",
+      description: "Filament envanterinde arama yaparken eşleşen makaralar, depolama konumlarında yapılandırılmış WLED şeridinde yanar. Yazıcı durumu ön ayarları değişmeden kalır.",
+      optionsSection: "Vurgulama seçenekleri",
+      enabled: "Makara arama vurgulamasını etkinleştir",
+      brightness: "Parlaklık",
+      color: "Vurgulama rengi",
+      spoolColor: "Makara rengini kullan",
+      hint: "LED'leri her depolama konumu için Filament → Depolama altında ayarlayın (denetleyici URL'si, segment, ilk LED ve LED sayısı). Birden fazla eşleşen makara aynı konumu paylaşırsa, konum vurgulama renginde yanar.",
+      saved: "Makara arama ayarları kaydedildi",
+      saveError: "Makara arama ayarları kaydedilemedi",
+      loadError: "Makara arama ayarları yüklenemedi.",
+      retry: "Tekrar dene",
+    },
     connectionSection: 'Bağlantı', mappingSection: 'Durum eşleme', testConnection: 'Bağlantıyı test et', notTested: 'Test edilmedi', connected: 'WLED\'e bağlandı{{name}}{{version}}', notReachable: 'WLED\'e bağlanılamıyor.', testPreset: 'Test', presetTested: 'Ön ayar etkinleştirildi', presetTestFailed: 'Ön ayar etkinleştirilemedi', mappingSummary: 'Yapılandırılmış durumlar: {{configured}} · Devre dışı durumlar: {{disabled}}',
     title: 'WLED', description: 'Renkler, efektler ve ön ayarlar doğrudan WLED içinde yönetilir. Bambuddy yalnızca yazıcı durumlarını mevcut ön ayarlarla eşleştirir.',
     printer: 'Yazıcı', enabled: 'WLED entegrasyonunu etkinleştir', baseUrl: 'WLED URL’si', loadPresets: 'Ön ayarları yükle', online: '{{count}} ön ayar yüklendi', offlineHint: 'WLED kullanılamıyor. Kayıtlı ön ayar kimlikleri korunur.', noPrinters: 'Yapılandırılmış yazıcı yok.', noPreset: 'Devre dışı — ön ayar yok', savedUnavailable: 'Kayıtlı ön ayar {{id}} — kullanılamıyor', finishedTimeout: 'Bitiş zaman aşımı (saniye)', finishedTimeoutHint: 'Bu süreden sonra Bitti ön ayarından Boşta ön ayarına geçer. 0 devre dışı bırakır.', saved: 'WLED ayarları kaydedildi', saveError: 'WLED ayarları kaydedilemedi',
@@ -5921,6 +5935,15 @@ export default {
     moveAria: '{{id}} numaralı makarayı başka bir konuma taşı',
   },
   locations: {
+    wledHint: "İsteğe bağlı: filament araması burada makara bulduğunda bu konumu bir WLED şeridinde göster. Devre dışı bırakmak için URL'yi boş bırakın.",
+    wledSegment: "WLED segmenti",
+    wledFirstLed: "İlk LED",
+    wledLedCount: "LED sayısı",
+    wledRangeHint: "İlk LED ve LED sayısı WLED segmentine göredir (0 tabanlı).",
+    wledInvalid: "WLED değerlerini kontrol edin: segment 0–31, ilk LED 0–1199, LED 1–1200 ve ilk LED + LED en fazla 1200.",
+    wledTesting: "Test ediliyor…",
+    wledTestOk: "WLED'e bağlandı{{name}}{{version}}{{leds}}",
+    wledLedsCount: "Toplam {{count}} LED",
     title: 'Depolama Konumları',
     subtitle: 'Makaralarınız için raf, çekmece ve diğer fiziksel depolama yerlerini yönetin',
     add: 'Konum Ekle',

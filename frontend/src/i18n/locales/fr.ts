@@ -2068,6 +2068,7 @@ export default {
       activeOnly: "La chronologie affiche uniquement les tâches en attente et en cours d’impression.",
       noMatchingJobs: "Aucune impression planifiée ne correspond aux filtres actuels.",
       allDoneBy: 'Toutes les impressions terminées vers {{time}}',
+      allDoneByIncludingHidden: 'Fin estimée de toutes les impressions (y compris les tâches masquées) : {{time}}',
       waitingForPlateConfirmation: 'Plateau libre à confirmer',
       staged: 'En attente',
       filterAll: 'Tout afficher',

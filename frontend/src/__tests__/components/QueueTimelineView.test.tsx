@@ -144,6 +144,33 @@ describe('QueueTimelineView filter empty state (#4120)', () => {
   });
 });
 
+describe('QueueTimelineView before the printer list is available (#4120)', () => {
+  it('distinguishes hidden pinned forecasts from genuinely absent schedules', () => {
+    const props = {
+      queueItems,
+      printers: [],
+      printerStatuses: { 1: { connected: true, progress: 50, remaining_time: 30, state: 'RUNNING' } },
+      sjfEnabled: false,
+      onItemClick: () => {},
+      t: (key: string) => key,
+    };
+    const { rerender } = render(<QueueTimelineView {...props} matchesFilter={() => false} />);
+    expect(screen.getByText('queue.timeline.noMatchingJobs')).toBeInTheDocument();
+    expect(screen.queryByText('queue.timeline.noData')).not.toBeInTheDocument();
+
+    // The pinned forecast still exists, but an empty printer list cannot
+    // supply a printer lane. Once it arrives, keep the same filter notice
+    // inside the actual grid.
+    rerender(<QueueTimelineView {...props} printers={printers} matchesFilter={() => false} />);
+    expect(screen.getByRole('status')).toHaveTextContent('queue.timeline.noMatchingJobs');
+    expect(screen.getByText('Workshop X1C')).toBeInTheDocument();
+
+    rerender(<QueueTimelineView {...props} queueItems={[]} />);
+    expect(screen.getByText('queue.timeline.noData')).toBeInTheDocument();
+    expect(screen.queryByText('queue.timeline.noMatchingJobs')).not.toBeInTheDocument();
+  });
+});
+
 describe('QueueTimelineView and the scheduler waiting reasons (#3074)', () => {
   /** The scheduler now puts a reason on a pinned item too, and the commonest
    *  one by far -- "Busy: <printer>" -- describes the very chain this view

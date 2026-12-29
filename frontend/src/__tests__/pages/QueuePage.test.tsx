@@ -1850,8 +1850,8 @@ describe('QueuePage', () => {
     const activeStatusRequests: (string | null)[] = [];
     const items = [
       { ...mockQueueItems[1], archive_name: 'Running job', label: 'other', target_location: 'Storage', started_at: new Date(now.getTime() - 60 * 60_000).toISOString() },
-      { ...mockQueueItems[0], archive_name: 'First queued job', label: 'other', target_location: 'Storage', print_time_seconds: 40 * 60 },
-      { ...mockQueueItems[0], id: 4, position: 4, archive_name: 'Second queued job', label: 'Voorraad', print_time_seconds: 30 * 60 },
+      { ...mockQueueItems[0], archive_name: 'First queued job', label: 'other', target_location: 'Storage', print_time_seconds: 40 * 60, filament_used_grams: 12 },
+      { ...mockQueueItems[0], id: 4, position: 4, archive_name: 'Second queued job', label: 'Voorraad', print_time_seconds: 30 * 60, filament_used_grams: 23 },
     ];
 
     beforeEach(() => {
@@ -1887,6 +1887,9 @@ describe('QueuePage', () => {
     const time = (minutes: number) => new Date(now.getTime() + minutes * 60_000)
       .toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 
+    const allDoneTime = (minutes: number) => new Date(now.getTime() + minutes * 60_000)
+      .toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+
     async function renderForecast() {
       render(<QueuePage />);
       await waitFor(() => {
@@ -1913,6 +1916,62 @@ describe('QueuePage', () => {
       await waitFor(() => expect(activeStatusRequests).toContain('pending'));
     });
 
+    it('filters Timeline summary counts, queued time and weight by status', async () => {
+      await renderForecast();
+      const summary = (label: string) => screen.getByText(label, { selector: 'span' }).parentElement;
+      const expectSummary = (printing: number, pending: number, duration: string, weight: string) => {
+        expect(summary('Printing')).toHaveTextContent(`${printing}Printing`);
+        expect(summary('Queued')).toHaveTextContent(`${pending}Queued`);
+        expect(summary('Total Queue Time')).toHaveTextContent(`${duration}Total Queue Time`);
+        expect(summary('Total Queue Weight')).toHaveTextContent(`${weight}Total Queue Weight`);
+      };
+      expectSummary(1, 2, '1h 10m', '35g');
+      selectStatus('pending');
+      expectSummary(0, 2, '1h 10m', '35g');
+      selectStatus('printing');
+      expectSummary(1, 0, '0m', '0g');
+      selectStatus('');
+      expectSummary(1, 2, '1h 10m', '35g');
+    });
+
+    it('keeps locations from all active jobs available when filtering Timeline by status', async () => {
+      // Neither of these target locations is advertised by the printer or
+      // history endpoint. Each comes from a different active queue status.
+      const locatedItems = [
+        { ...items[0], target_location: 'Running location' },
+        { ...items[1], target_location: 'Queued location' },
+        items[2],
+      ];
+      server.use(...serveQueue(locatedItems));
+      await renderForecast();
+      const expectLocations = () => {
+        expect(screen.getByRole('option', { name: 'Running location' })).toBeInTheDocument();
+        expect(screen.getByRole('option', { name: 'Queued location' })).toBeInTheDocument();
+        const locationSelect = screen.getByRole('option', { name: 'All Locations' }).closest('select')!;
+        expect(within(locationSelect).getByRole('option', { name: 'Workshop' })).toBeInTheDocument();
+      };
+      expectLocations();
+      selectStatus('pending');
+      expectLocations();
+      selectStatus('printing');
+      expectLocations();
+      selectStatus('');
+      expectLocations();
+    });
+
+    it('keeps the Timeline visible for an empty queue, while the Queue tab retains its empty card', async () => {
+      server.use(...serveQueue([]));
+      render(<QueuePage />);
+      await waitFor(() => {
+        expect(screen.getByText(/No committed schedules/)).toBeInTheDocument();
+        expect(screen.getByText('Test Printer', { selector: 'span' })).toBeInTheDocument();
+      });
+      expect(screen.queryByText('No prints scheduled')).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Queue' }));
+      expect(await screen.findByText('No prints scheduled')).toBeInTheDocument();
+      expect(screen.queryByText(/No committed schedules/)).not.toBeInTheDocument();
+    });
+
     it('matches labels case-insensitively and keeps a hidden earlier queued job in the forecast', async () => {
       const baseline = await renderForecast();
       setLabel('  vOOrRaAD  ');
@@ -1933,12 +1992,16 @@ describe('QueuePage', () => {
 
     it('shows no bars or misleading no-committed-schedules notice for an unmatched label', async () => {
       await renderForecast();
+      expect(screen.getByText(`All prints estimated done by ${allDoneTime(90)}`)).toBeInTheDocument();
       setLabel('nonexistent');
       for (const name of ['Running job', 'First queued job', 'Second queued job']) {
         expect(hasBar(name)).not.toBeInTheDocument();
       }
       expect(screen.getByText('No scheduled prints match the current filters.')).toBeInTheDocument();
       expect(screen.queryByText(/No committed schedules/)).not.toBeInTheDocument();
+      expect(screen.getByText(`All prints (including hidden jobs) estimated done by ${allDoneTime(90)}`)).toBeInTheDocument();
+      setLabel('');
+      expect(screen.getByText(`All prints estimated done by ${allDoneTime(90)}`)).toBeInTheDocument();
     });
 
     it('retains the live remaining time when only queued jobs match a label', async () => {
@@ -2022,13 +2085,13 @@ describe('QueuePage', () => {
       expect(hasBar('Running job')).not.toBeInTheDocument();
       expect(hasBar('Hidden plate waiting job')).not.toBeInTheDocument();
       expect(screen.getByText('Waiting for plate confirmation')).toBeInTheDocument();
-      const allDoneBy = screen.getByText(/^All prints estimated done by/).textContent;
+      expect(screen.getByText(`All prints (including hidden jobs) estimated done by ${allDoneTime(130)}`)).toBeInTheDocument();
       selectStatus('');
       setLabel('');
       expect(bar('Running job').title).toContain('77%');
       expect(bar('Hidden plate waiting job').title).toContain(`${time(60)} → ${time(100)}`);
       expect(bar('Matching plate job').title).toContain(`${time(100)} → ${time(130)}`);
-      expect(screen.getByText(/^All prints estimated done by/)).toHaveTextContent(allDoneBy!);
+      expect(screen.getByText(`All prints estimated done by ${allDoneTime(130)}`)).toBeInTheDocument();
     });
 
     it('shows only printing jobs for Printing without changing their progress', async () => {

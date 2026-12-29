@@ -2068,6 +2068,7 @@ export default {
       activeOnly: "A linha do tempo mostra apenas trabalhos pendentes e em impressão.",
       noMatchingJobs: "Nenhuma impressão programada corresponde aos filtros atuais.",
       allDoneBy: 'Todas as impressões concluídas até {{time}}',
+      allDoneByIncludingHidden: 'Previsão de conclusão de todas as impressões (incluindo trabalhos ocultos): {{time}}',
       waitingForPlateConfirmation: 'Mesa livre a confirmar',
       staged: 'Preparado',
       filterAll: 'Mostrar tudo',

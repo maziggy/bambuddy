@@ -2068,6 +2068,7 @@ export default {
       activeOnly: "Die Zeitleiste zeigt nur ausstehende und laufende Druckaufträge.",
       noMatchingJobs: "Keine geplanten Druckaufträge entsprechen den aktuellen Filtern.",
       allDoneBy: 'Alle Drucke voraussichtlich fertig um {{time}}',
+      allDoneByIncludingHidden: 'Alle Drucke (auch ausgeblendete Aufträge) voraussichtlich fertig um {{time}}',
       waitingForPlateConfirmation: 'Räumbestätigung fehlt',
       staged: 'Bereitgestellt',
       filterAll: 'Alle anzeigen',

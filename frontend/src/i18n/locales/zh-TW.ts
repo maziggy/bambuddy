@@ -2068,6 +2068,7 @@ export default {
       activeOnly: "時間軸僅顯示待處理和正在列印的工作。",
       noMatchingJobs: "沒有符合目前篩選條件的排程列印。",
       allDoneBy: '所有列印預計在 {{time}} 前完成',
+      allDoneByIncludingHidden: '所有列印（包括隱藏的任務）預計在 {{time}} 前完成',
       waitingForPlateConfirmation: '等待確認列印板已清空',
       staged: '暫存',
       filterAll: '全部顯示',

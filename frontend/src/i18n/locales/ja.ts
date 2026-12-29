@@ -2067,6 +2067,7 @@ export default {
       activeOnly: "タイムラインには保留中と印刷中のジョブのみが表示されます。",
       noMatchingJobs: "現在のフィルターに一致する予定済みの印刷はありません。",
       allDoneBy: 'すべての印刷は {{time}} までに完了予定',
+      allDoneByIncludingHidden: 'すべての印刷（非表示のジョブを含む）は {{time}} までに完了予定',
       waitingForPlateConfirmation: 'プレートクリア確認待ち',
       staged: 'ステージング',
       filterAll: 'すべて表示',

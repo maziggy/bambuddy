@@ -2092,6 +2092,7 @@ export default {
       activeOnly: "Oś czasu pokazuje tylko zadania oczekujące i drukowane.",
       noMatchingJobs: "Żadne zaplanowane wydruki nie pasują do bieżących filtrów.",
       allDoneBy: 'Wszystkie wydruki szacunkowo gotowe do {{time}}',
+      allDoneByIncludingHidden: 'Wszystkie wydruki (w tym ukryte zadania) będą gotowe według szacunków do {{time}}',
       waitingForPlateConfirmation: 'Płyta: brak potwierdzenia',
       staged: 'Przygotowane',
       filterAll: 'Pokaż wszystkie',

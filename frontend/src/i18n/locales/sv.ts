@@ -2084,6 +2084,7 @@ export default {
       activeOnly: "Tidslinjen visar endast väntande och pågående utskriftsjobb.",
       noMatchingJobs: "Inga schemalagda utskrifter matchar de aktuella filtren.",
       allDoneBy: 'Alla utskrifter beräknas vara klara till {{time}}',
+      allDoneByIncludingHidden: 'Alla utskrifter (inklusive dolda jobb) beräknas vara klara till {{time}}',
       waitingForPlateConfirmation: 'Väntar på plattbekräftelse',
       staged: 'Förberedd',
       filterAll: 'Visa alla',

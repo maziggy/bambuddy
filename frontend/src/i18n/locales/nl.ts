@@ -2084,6 +2084,7 @@ export default {
       activeOnly: "De tijdlijn toont alleen wachtende en actieve printopdrachten.",
       noMatchingJobs: "Geen geplande prints komen overeen met de huidige filters.",
       allDoneBy: 'Alle afdrukken naar verwachting klaar om {{time}}',
+      allDoneByIncludingHidden: 'Alle afdrukken (ook verborgen taken) naar verwachting klaar om {{time}}',
       waitingForPlateConfirmation: 'Wacht op plaatvrijgave',
       staged: 'Gereed voor handmatige start',
       filterAll: 'Alles tonen',

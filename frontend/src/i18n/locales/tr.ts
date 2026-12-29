@@ -2068,6 +2068,7 @@ export default {
       activeOnly: "Zaman çizelgesi yalnızca bekleyen ve yazdırılan işleri gösterir.",
       noMatchingJobs: "Mevcut filtrelerle eşleşen planlanmış baskı yok.",
       allDoneBy: 'Tüm baskıların {{time}}\'e kadar bitmesi tahmin ediliyor',
+      allDoneByIncludingHidden: 'Tüm baskıların (gizlenen işler dahil) {{time}}\'e kadar bitmesi tahmin ediliyor',
       waitingForPlateConfirmation: 'Tabla onayı bekleniyor',
       staged: 'Hazırlandı',
       filterAll: 'Tümünü Göster',

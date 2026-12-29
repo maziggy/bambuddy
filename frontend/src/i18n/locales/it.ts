@@ -2068,6 +2068,7 @@ export default {
       activeOnly: "La cronologia mostra solo i lavori in attesa e in stampa.",
       noMatchingJobs: "Nessuna stampa pianificata corrisponde ai filtri attuali.",
       allDoneBy: 'Tutte le stampe completate entro le {{time}}',
+      allDoneByIncludingHidden: 'Fine prevista di tutte le stampe (incluse quelle nascoste): {{time}}',
       waitingForPlateConfirmation: 'Piatto libero da confermare',
       staged: 'In attesa',
       filterAll: 'Mostra tutto',

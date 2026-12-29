@@ -2068,6 +2068,7 @@ export default {
       activeOnly: "时间线仅显示待处理和正在打印的任务。",
       noMatchingJobs: "没有符合当前筛选条件的计划打印。",
       allDoneBy: '所有打印预计在 {{time}} 前完成',
+      allDoneByIncludingHidden: '所有打印（包括隐藏任务）预计在 {{time}} 前完成',
       waitingForPlateConfirmation: '等待确认打印板已清空',
       staged: '暂存',
       filterAll: '全部显示',

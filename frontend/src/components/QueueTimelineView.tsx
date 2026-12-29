@@ -455,7 +455,9 @@ export function QueueTimelineView({
         {allDoneBy && (
           <span className="text-xs text-bambu-gray flex items-center gap-1.5">
             <Clock className="w-3.5 h-3.5" />
-            {t('queue.timeline.allDoneBy', {
+            {t(visibleEvents.length < events.length
+              ? 'queue.timeline.allDoneByIncludingHidden'
+              : 'queue.timeline.allDoneBy', {
               time: allDoneBy.toLocaleString(undefined, {
                 weekday: 'short',
                 hour: '2-digit',

@@ -1977,6 +1977,7 @@ export default {
       activeOnly: "타임라인에는 대기 중이거나 인쇄 중인 작업만 표시됩니다.",
       noMatchingJobs: "현재 필터와 일치하는 예약된 인쇄가 없습니다.",
       allDoneBy: '모든 인쇄 예상 완료 시간: {{time}}',
+      allDoneByIncludingHidden: '모든 인쇄(숨겨진 작업 포함) 예상 완료 시간: {{time}}',
       waitingForPlateConfirmation: '플레이트 비움 확인 대기',
       staged: '준비됨',
       filterAll: '모두 표시',

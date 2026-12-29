@@ -2092,6 +2092,7 @@ export default {
       activeOnly: "Časová osa zobrazuje pouze čekající a právě tištěné úlohy.",
       noMatchingJobs: "Aktuálním filtrům neodpovídají žádné naplánované tisky.",
       allDoneBy: 'Všechny tisky budou podle odhadu hotové do {{time}}',
+      allDoneByIncludingHidden: 'Všechny tisky (včetně skrytých úloh) budou podle odhadu hotové do {{time}}',
       waitingForPlateConfirmation: 'Čeká na potvrzení podložky',
       staged: 'Připraveno',
       filterAll: 'Zobrazit vše',

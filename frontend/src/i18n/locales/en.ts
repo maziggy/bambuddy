@@ -2086,6 +2086,7 @@ export default {
       activeOnly: "The Timeline only shows pending and printing jobs.",
       noMatchingJobs: "No scheduled prints match the current filters.",
       allDoneBy: 'All prints estimated done by {{time}}',
+      allDoneByIncludingHidden: 'All prints (including hidden jobs) estimated done by {{time}}',
       waitingForPlateConfirmation: 'Waiting for plate confirmation',
       staged: 'Staged',
       filterAll: 'Show All',

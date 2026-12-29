@@ -439,7 +439,7 @@ async def test_a_short_spool_is_never_marked_out_of_stock(ctx):
         patch.object(
             scheduler,
             "_missing_force_color_pairs",
-            MagicMock(side_effect=lambda pid, *a: [("PLA (Red)", red)] if pid == 1 else []),
+            MagicMock(side_effect=lambda pid, *a, **_: [("PLA (Red)", red)] if pid == 1 else []),
         ),
         patch.object(scheduler, "_count_override_color_matches", MagicMock(return_value=1)),
         patch.object(scheduler, "_cached_filament_shortfall_entries", MagicMock(return_value=[])),

@@ -3673,6 +3673,7 @@ export default {
       customHoursLabel: 'Vlastní délka relace v hodinách',
       hoursSuffix: 'hodin',
       warning: 'Delší relace snižují ochranu automatickým odhlášením. Doporučeno jen pro důvěryhodná nasazení s jedním uživatelem.',
+      appliesNextSignIn: 'Platí od příštího přihlášení. Odhlaste se a znovu přihlaste, chcete-li to použít hned.',
     },
 
     // OIDC provider settings
@@ -4074,7 +4075,7 @@ export default {
     passwordPlaceholder: 'Zadejte heslo',
     signIn: 'Přihlásit se',
     signingIn: 'Přihlašování…',
-    rememberMe: 'Zapamatovat si mě',
+    rememberMe: 'Zůstat přihlášen na tomto zařízení',
     forgotPassword: 'Zapomněli jste heslo?',
     autologinFailed: 'Automatické přihlášení přes SSO selhalo. Pokračujte výběrem poskytovatele níže.',
     localDisabledNotice: 'Místní přihlášení je vypnuto. Použijte některého z poskytovatelů SSO níže.',

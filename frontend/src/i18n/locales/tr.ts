@@ -3658,6 +3658,7 @@ export default {
       customHoursLabel: 'Özel oturum süresi (saat)',
       hoursSuffix: 'saat',
       warning: 'Daha uzun oturumlar otomatik oturum kapatma korumasını azaltır. Yalnızca güvenilir tek kullanıcılı dağıtımlar için önerilir.',
+      appliesNextSignIn: 'Bir sonraki oturum açışınızdan itibaren geçerlidir. Şimdi kullanmak için oturumu kapatıp yeniden açın.',
     },
 
     // OIDC sağlayıcı ayarları
@@ -4050,7 +4051,7 @@ export default {
     passwordPlaceholder: 'Parolanızı girin',
     signIn: 'Giriş yap',
     signingIn: 'Giriş yapılıyor...',
-    rememberMe: 'Beni Hatırla',
+    rememberMe: 'Bu cihazda oturumum açık kalsın',
     forgotPassword: 'Parolanızı mı unuttunuz?',
     autologinFailed: 'Otomatik SSO girişi başarısız oldu. Devam etmek için aşağıdan bir sağlayıcı seçin.',
     localDisabledNotice: 'Yerel oturum açma devre dışı. Aşağıdaki SSO sağlayıcılarından birini kullanın.',

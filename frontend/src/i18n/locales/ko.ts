@@ -3505,7 +3505,8 @@ export default {
       preset30d: '30일',
       customHoursLabel: '사용자 지정 세션 수명(시간)',
       hoursSuffix: '시간',
-      warning: '세션이 길어질수록 자동 로그아웃 보호가 약해집니다. 신뢰할 수 있는 단일 사용자 배포에서만 권장됩니다.'
+      warning: '세션이 길어질수록 자동 로그아웃 보호가 약해집니다. 신뢰할 수 있는 단일 사용자 배포에서만 권장됩니다.',
+      appliesNextSignIn: '다음 로그인부터 적용됩니다. 지금 적용하려면 로그아웃한 후 다시 로그인하세요.',
     },
     oidc: {
       title: 'SSO / OIDC 제공자',
@@ -3887,7 +3888,7 @@ export default {
     passwordPlaceholder: '비밀번호를 입력하세요',
     signIn: '로그인',
     signingIn: '로그인 중...',
-    rememberMe: '로그인 유지',
+    rememberMe: '이 기기에서 로그인 유지',
     forgotPassword: '비밀번호를 잊으셨나요?',
     autologinFailed: 'SSO 자동 로그인에 실패했습니다. 아래에서 계속할 공급자를 선택하세요.',
     localDisabledNotice: '로컬 로그인이 비활성화되어 있습니다. 아래 SSO 공급자 중 하나를 사용하세요.',

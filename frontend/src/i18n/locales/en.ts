@@ -3678,6 +3678,7 @@ export default {
       customHoursLabel: 'Custom session lifetime in hours',
       hoursSuffix: 'hours',
       warning: 'Longer sessions reduce automatic logout protection. Recommended only for trusted single-user deployments.',
+      appliesNextSignIn: 'Applies from your next sign-in. Sign out and back in to use it now.',
     },
 
     // OIDC provider settings
@@ -4079,7 +4080,7 @@ export default {
     passwordPlaceholder: 'Enter your password',
     signIn: 'Sign in',
     signingIn: 'Logging in...',
-    rememberMe: 'Remember Me',
+    rememberMe: 'Keep me signed in on this device',
     forgotPassword: 'Forgot your password?',
     autologinFailed: 'Automatic SSO sign-in failed. Pick a provider below to continue.',
     localDisabledNotice: 'Local sign-in is disabled. Use one of the SSO providers below.',

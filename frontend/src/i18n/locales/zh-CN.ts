@@ -3641,6 +3641,7 @@ export default {
       customHoursLabel: '自定义会话有效期（小时）',
       hoursSuffix: '小时',
       warning: '更长的会话会减弱自动注销保护。仅建议在受信任的单用户部署中使用。',
+      appliesNextSignIn: '从下次登录起生效。如需立即生效，请退出后重新登录。',
     },
 
     // OIDC provider settings
@@ -4034,7 +4035,7 @@ export default {
     passwordPlaceholder: '输入您的密码',
     signIn: '登录',
     signingIn: '登录中...',
-    rememberMe: '记住我',
+    rememberMe: '在此设备上保持登录',
     forgotPassword: '忘记密码？',
     autologinFailed: '自动SSO登录失败。请在下方选择一个提供商以继续。',
     localDisabledNotice: '本地登录已禁用。请使用下方的SSO提供商之一。',

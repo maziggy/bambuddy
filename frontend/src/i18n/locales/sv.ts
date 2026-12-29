@@ -3708,6 +3708,7 @@ export default {
       customHoursLabel: 'Anpassad sessionstid i timmar',
       hoursSuffix: 'timmar',
       warning: 'Längre sessioner minskar skyddet mot automatisk utloggning. Rekommenderas endast för betrodda enanvändarutplaceringar.',
+      appliesNextSignIn: 'Gäller från nästa inloggning. Logga ut och in igen för att använda det nu.',
     },
 
     // OIDC provider settings
@@ -4109,7 +4110,7 @@ errors: {
     passwordPlaceholder: 'Ange ditt lösenord',
     signIn: 'Logga in',
     signingIn: 'Loggar in...',
-    rememberMe: 'Kom ihåg mig',
+    rememberMe: 'Förbli inloggad på den här enheten',
     forgotPassword: 'Glömt ditt lösenord?',
     autologinFailed: 'Automatisk SSO-inloggning misslyckades. Välj en leverantör nedan för att fortsätta.',
     localDisabledNotice: 'Lokal inloggning är inaktiverad. Använd en av SSO-leverantörerna nedan.',

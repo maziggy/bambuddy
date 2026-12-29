@@ -542,10 +542,16 @@ class SpoolSlotAssignmentRequest(BaseModel):
 @router.get("/spools")
 async def list_spools(
     include_archived: bool = Query(False),
+    location_id: list[int] | None = Query(None),
+    no_location: bool = Query(False),
     db: AsyncSession = Depends(get_db, scope="function"),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_READ),
 ) -> list[dict]:
-    """Return all Spoolman spools in the InventorySpool format."""
+    """Return all Spoolman spools in the InventorySpool format.
+
+    ``location_id`` (repeatable) and ``no_location`` filter as on the built-in
+    list (#4163). Spoolman is still read in full; the filter runs on its answer.
+    """
     client = await _get_client(db)
     # Sync after we have the route-resolved client so tests that patch the
     # route module's get_spoolman_client/init_spoolman_client also catch the
@@ -566,6 +572,12 @@ async def list_spools(
             spool_ids.append(m["id"])
         except ValueError as exc:
             logger.warning("Skipping malformed Spoolman spool (id=%r): %s", s.get("id"), exc)
+
+    await enrich_spool_dicts_with_location_id(db, mapped)
+    if location_id or no_location:
+        wanted = set(location_id or ())
+        mapped = [m for m in mapped if m["location_id"] in wanted or (no_location and m["location_id"] is None)]
+        spool_ids = [m["id"] for m in mapped]
 
     if spool_ids:
         kp_result = await db.execute(select(SpoolmanKProfile).where(SpoolmanKProfile.spoolman_spool_id.in_(spool_ids)))
@@ -588,7 +600,6 @@ async def list_spools(
         for m in mapped:
             m["suppliers"] = links_by_spool.get(m["id"], [])
 
-    await enrich_spool_dicts_with_location_id(db, mapped)
     return mapped
 
 

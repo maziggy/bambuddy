@@ -1099,6 +1099,15 @@ describe('FilamentOverride approved colours (#3721)', () => {
     expect(mockOnChange).not.toHaveBeenCalled();
   });
 
+  it("adds a loaded colour under its spool's own name (#4093)", () => {
+    const named = (color_name: string) => ({ ...defaultAvailable[0], color: '#00FF00', color_name });
+    const onApproved = renderForced({ availableFilaments: [named('Grass'), named('Lime')] });
+    // Two spools of one hex are two rows; the picked one gives the name.
+    expect(optionValues(1)).toEqual(['', 'PLA|#00FF00', 'PLA|#00FF00||1']);
+    fireEvent.click(screen.getAllByRole('option')[2]);
+    expect(onApproved).toHaveBeenCalledWith(1, [{ color: '#00FF00', color_name: 'Lime' }]);
+  });
+
   it('adds an inventory colour with its variant and own name, after the ones there', () => {
     const onApproved = renderForced({
       approvedColors: { 1: [GREEN] },

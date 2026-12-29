@@ -1,4 +1,4 @@
-"""The nozzle flow a slice is cut for: Standard or High Flow (#3136).
+"""The nozzle flow a slice is cut for: Standard, High Flow or E3D High Flow (#3136).
 
 Sliced with profiles, the slicer CLI sets every extruder to Standard unless
 ``--nozzle-volume-type`` says otherwise. A printer with a High Flow nozzle
@@ -9,7 +9,8 @@ the flag sets ``nozzle_volume_type`` in the G-code and in ``slice_info.config``,
 which is what the printer compares, and picks the High Flow process variant.
 
 The flow is read from the printers: H2-series and P2S report the fitted
-nozzle's type as a flow code, ``HH01`` (High Flow) or ``HS01`` (Standard).
+nozzle's type as a flow code, ``HH01`` (High Flow), ``HS01`` (Standard) or
+``HB01`` (E3D High Flow, #4152; both slicers take it as a flow of its own).
 X1 / P1 report the nozzle material instead, which says nothing about flow, so
 they never decide it. The first printer of the model, by name, whose nozzles
 all report a flow and match the profile's nozzle size decides, the same
@@ -35,6 +36,7 @@ logger = logging.getLogger(__name__)
 
 STANDARD = "Standard"
 HIGH_FLOW = "High Flow"
+E3D_HIGH_FLOW = "E3D High Flow"
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,7 +45,7 @@ class FittedNozzle:
 
     extruder_id: int
     diameter: str | None
-    flow: str | None  # STANDARD, HIGH_FLOW, or None when the printer does not say
+    flow: str | None  # STANDARD, HIGH_FLOW, E3D_HIGH_FLOW, or None when the printer does not say
 
 
 def flow_of(nozzle_type: object) -> str | None:
@@ -53,6 +55,8 @@ def flow_of(nozzle_type: object) -> str | None:
         return HIGH_FLOW
     if code == "HS":
         return STANDARD
+    if code == "HB":
+        return E3D_HIGH_FLOW
     return None
 
 

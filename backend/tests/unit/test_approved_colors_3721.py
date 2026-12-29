@@ -351,6 +351,14 @@ class TestAJobForOnePrinter:
         assert (short.color, short.color_name, short.alt_colors) == ("#8E9089", "Grey", ())
 
     @pytest.mark.asyncio
+    async def test_the_waiting_reason_names_no_colour_the_short_spool_may_not_have(self):
+        """The reason's colour is the job's (#4033), which with a list is not known to be the spool's."""
+        deficit = [FilamentDeficit(1, 0, 0, "PLA", 100.0, 20.0)]
+        for override, names in ((WHITE_OR_GREY, {}), (_forced(alts=()), {1: "White"})):
+            scheduler, item = _held([_tray(0, GREY, "")], overrides=(override,))
+            assert await scheduler._deficit_color_names(AsyncMock(), item, deficit) == names
+
+    @pytest.mark.asyncio
     async def test_a_short_external_spool_of_an_unassigned_job(self):
         """The deficit names the external spool as unit 255; the printer is the one it was judged on."""
         scheduler, item = _held([{**_tray(254, GREY, ""), "is_external": True}], printer_id=None)

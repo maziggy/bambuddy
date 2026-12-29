@@ -224,8 +224,8 @@ class TestJobWithVersions:
             status="pending",
             position=1,
             waiting_reason=(
-                "X1C: Waiting for filament: X1C-1 (needs more filament); "
-                "P1S: Waiting for filament: P1S-1 (needs more filament)"
+                "X1C: Waiting for filament: X1C-1: PLA in A1 (196 g left, needs 505 g); "
+                "P1S: Waiting for filament: P1S-1: PLA in A1 (196 g left, needs 505 g)"
             ),
         )
         db_session.add(item)

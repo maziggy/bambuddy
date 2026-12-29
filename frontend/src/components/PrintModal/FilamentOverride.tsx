@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Circle, RotateCcw, Palette, AlertTriangle } from 'lucide-react';
-import type { ApprovedColor, InventoryFilament } from '../../api/client';
+import type { ApprovedColor, AvailableFilament, InventoryFilament } from '../../api/client';
 import { getColorName, resolveSpoolColorName } from '../../utils/colors';
 import { canonicalFilamentType, normalizeColorForCompare } from '../../utils/amsHelpers';
 import { MixedFilamentList } from '../MixedFilamentList';
@@ -25,8 +25,9 @@ export interface FilamentOverrideEntry {
    *  must not get a stored variant re-attached on save (#3590). */
   fromInventory?: boolean;
   /** The colour name saved with the override: the inventory entry's own name
-   *  for an inventory pick, or what a stored override came with. Without one
-   *  the dialog names the colour from its hex on save (#3590). */
+   *  for an inventory pick, the assigned spool's for a loaded one (#4093), or
+   *  what a stored override came with. Without one the dialog names the colour
+   *  from its hex on save (#3590). */
   colorName?: string;
 }
 
@@ -40,14 +41,40 @@ function formatStockWeight(grams: number, fmt: Intl.NumberFormat): string {
 const inventoryValue = (f: { type: string; color: string; tray_info_idx?: string }) =>
   `${f.type}|${f.color}|${f.tray_info_idx ?? ''}`;
 
-/** The inventory entry's own colour name, when it has a readable one: what its
- *  picker row then shows, and what the override is saved with (#3590). A Bambu
- *  colour code or no name leaves the naming to the hex, as before. */
-const ownColorName = (f: InventoryFilament): string | null => resolveSpoolColorName(f.color_name, null);
+/** The own colour name of an inventory entry, or of the spool assigned to a loaded
+ *  tray (#4093), when it has a readable one: what its picker row then shows, and
+ *  what the override is saved with (#3590). A Bambu colour code or no name leaves
+ *  the naming to the hex, as before. */
+const ownColorName = (f: { color_name?: string | null }): string | null => resolveSpoolColorName(f.color_name ?? null, null);
+
+/** The picker values of the loaded rows, unique per row (#4093). The first row of a
+ *  type and colour is `TYPE|COLOR`; one that differs only by sub-brand or extruder
+ *  gets its number behind an empty idx part, which `handleChange` leaves out. */
+function loadedValues(rows: AvailableFilament[]): string[] {
+  const count = new Map<string, number>();
+  return rows.map((f) => {
+    const value = `${f.type}|${f.color}`;
+    const n = count.get(value) ?? 0;
+    count.set(value, n + 1);
+    return n === 0 ? value : `${value}||${n}`;
+  });
+}
+
+/** The loaded row an override without a variant stands for: among the rows of its type
+ *  and colour the one with its colour name (#4093); `findStoredMatch` takes the rest. A fresh pick of a
+ *  row without a spool name has none, and a saved one the name of its hex. */
+function findLoadedRow(rows: AvailableFilament[], override: FilamentOverrideEntry): AvailableFilament | undefined {
+  const same = rows.filter((f) => `${f.type}|${f.color}` === `${override.type}|${override.color}`);
+  return same.find((f) =>
+    override.colorName
+      ? (ownColorName(f) ?? getColorName(f.color, f.tray_sub_brands, f.tray_info_idx)) === override.colorName
+      : ownColorName(f) === null,
+  );
+}
 
 interface FilamentOverrideProps {
   filamentReqs: FilamentReqsData | undefined;
-  availableFilaments: Array<{ type: string; color: string; tray_info_idx: string; tray_sub_brands: string; extruder_id: number | null }>;
+  availableFilaments: AvailableFilament[];
   overrides: Record<number, FilamentOverrideEntry>;
   onChange: (overrides: Record<number, FilamentOverrideEntry>) => void;
   /** Built-in inventory entries (#3590). Omitted/empty (e.g. Spoolman mode) = only "Loaded now". */
@@ -123,7 +150,7 @@ export function FilamentOverride({
   // Index available filaments by canonical type for per-slot filtering.
   // Types in the same equivalence group (e.g. PA-CF / PA12-CF / PAHT-CF) share one bucket.
   const filamentsByType = useMemo(() => {
-    const map: Record<string, Array<{ type: string; color: string; tray_info_idx: string; tray_sub_brands: string; extruder_id: number | null }>> = {};
+    const map: Record<string, AvailableFilament[]> = {};
     for (const f of availableFilaments) {
       const key = canonicalFilamentType(f.type);
       if (!map[key]) map[key] = [];
@@ -149,7 +176,7 @@ export function FilamentOverride({
     return null;
   }
 
-  const handleChange = (slotId: number, value: string, inventoryEntry?: InventoryFilament) => {
+  const handleChange = (slotId: number, value: string, inventoryEntry?: InventoryFilament, loadedEntry?: AvailableFilament) => {
     if (value === '') {
       // Reset to original
       const next = { ...overrides };
@@ -159,7 +186,8 @@ export function FilamentOverride({
     } else {
       // Parse "TYPE|COLOR[|IDX]" value; the idx part is optional (older values have none).
       const [type, color, idx] = value.split('|');
-      const colorName = inventoryEntry ? ownColorName(inventoryEntry) : null;
+      const picked = inventoryEntry ?? loadedEntry;
+      const colorName = picked ? ownColorName(picked) : null;
       onChange({
         ...overrides,
         [slotId]: {
@@ -246,6 +274,7 @@ export function FilamentOverride({
           const compatible = req.nozzle_id != null
             ? sameType.filter((f) => f.extruder_id == null || f.extruder_id === req.nozzle_id)
             : sameType;
+          const loadedRowValues = loadedValues(compatible);
 
           // #1718: sub-brand resolved from the 3MF's tray_info_idx via the
           // builtin / cloud-id maps, plus the material-disambiguated catalogue
@@ -284,10 +313,9 @@ export function FilamentOverride({
             // A stored variant (idx) is matched exactly; without one the match stays loose (#3590).
             const loadedMatch = override.tray_info_idx
               ? findStoredMatch(compatible, override)
-              : compatible.find((f) => `${f.type}|${f.color}` === `${override.type}|${override.color}`) ??
-                findStoredMatch(compatible, override);
+              : findLoadedRow(compatible, override) ?? findStoredMatch(compatible, override);
             if (loadedMatch) {
-              pickerValue = `${loadedMatch.type}|${loadedMatch.color}`;
+              pickerValue = loadedRowValues[compatible.indexOf(loadedMatch)];
             } else {
               selectedInventory = findStoredMatch(inventoryRows, override);
               pickerValue = selectedInventory ? inventoryValue(selectedInventory) : inventoryValue(override);
@@ -329,13 +357,11 @@ export function FilamentOverride({
               // Listed but not selectable: the group may not use it (#3522).
               const blocked = !filamentAllowed(filamentPolicies, f.type, f.tray_info_idx);
               return {
-                // The value stays `TYPE|COLOR` for loaded rows -- `handleChange`
-                // parses it -- but two spools of the same type and colour
-                // on different printers collapse to one value, so the key
-                // keeps the sub-brand and the index as it did before.
-                value: `${f.type}|${f.color}`,
+                // `TYPE|COLOR`, which `handleChange` parses, and unique: rows of
+                // the same type and colour each have their own name (#4093).
+                value: loadedRowValues[idx],
                 key: `${f.type}-${f.color}-${f.tray_sub_brands}-${idx}`,
-                label: `${f.tray_sub_brands || f.type} (${getColorName(f.color, f.tray_sub_brands, f.tray_info_idx)})`,
+                label: `${f.tray_sub_brands || f.type} (${ownColorName(f) ?? getColorName(f.color, f.tray_sub_brands, f.tray_info_idx)})`,
                 rgba: f.color,
                 hex: displayHex(f.color),
                 group: loadedGroup,
@@ -380,18 +406,18 @@ export function FilamentOverride({
           // The rows whose colour can still be approved: not one a spool would pass with already.
           const isAccepted = (f: { color: string; tray_info_idx?: string }) => fitsAccepted(accepted, f.color, f.tray_info_idx);
           const acceptedValues = new Set([
-            ...compatible.filter(isAccepted).map((f) => `${f.type}|${f.color}`),
+            ...loadedRowValues.filter((_, idx) => isAccepted(compatible[idx])),
             ...inventoryRows.filter(isAccepted).map(inventoryValue),
             ...(syntheticRow ? [syntheticRow.value] : []),
           ]);
           const addable = options.filter((o) => !acceptedValues.has(o.value));
           const addApprovedColor = (value: string) => {
             const stocked = inventoryRows.find((f) => inventoryValue(f) === value);
-            const loaded = compatible.find((f) => `${f.type}|${f.color}` === value);
+            const loaded = compatible[loadedRowValues.indexOf(value)];
             const picked = stocked ?? loaded;
             if (!picked) return;
             const colorName =
-              (stocked && ownColorName(stocked)) || getColorName(picked.color, loaded?.tray_sub_brands, loaded?.tray_info_idx);
+              ownColorName(picked) ?? getColorName(picked.color, loaded?.tray_sub_brands, loaded?.tray_info_idx);
             // As for the slot's own colour, only an inventory pick names a variant.
             onApprovedColorsChange?.(req.slot_id, [
               ...alternatives,
@@ -429,6 +455,7 @@ export function FilamentOverride({
                       req.slot_id,
                       next,
                       inventoryRows.find((f) => inventoryValue(f) === next),
+                      compatible[loadedRowValues.indexOf(next)],
                     )
                   }
                   placeholder={`${t('printModal.originalFilament')}: ${resolvedName} (${colorLabel})`}

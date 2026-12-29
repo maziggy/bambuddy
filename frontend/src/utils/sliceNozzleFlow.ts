@@ -1,5 +1,5 @@
 /**
- * The nozzle flow a slice is cut for: Standard or High Flow (#3136).
+ * The nozzle flow a slice is cut for: Standard, High Flow or E3D High Flow (#3136, #4152).
  *
  * Sliced with profiles, the slicer cuts every extruder for a Standard nozzle
  * unless it is told otherwise, and a printer with a High Flow nozzle then
@@ -13,7 +13,7 @@
  */
 import type { LoadedSpoolPrinter, NozzleSide } from '../api/client';
 
-export const NOZZLE_FLOWS = ['Standard', 'High Flow'] as const;
+export const NOZZLE_FLOWS = ['Standard', 'High Flow', 'E3D High Flow'] as const;
 export type NozzleFlowName = (typeof NOZZLE_FLOWS)[number];
 
 const normalise = (model: string) => model.toUpperCase().replace(/[^A-Z0-9]/g, '');

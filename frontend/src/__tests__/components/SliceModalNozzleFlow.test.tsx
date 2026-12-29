@@ -118,6 +118,18 @@ describe('SliceModal — nozzle flow (#3136)', () => {
     expect((await slice()).nozzle_volume_type).toEqual(['High Flow']);
   });
 
+  it('slices for the E3D High Flow nozzle a P2S has fitted (#4152)', async () => {
+    setup({
+      printer: P2S_08,
+      model: 'P2S',
+      online: [printer('Workshop P2S', 'P2S', [{ extruder_id: 0, diameter: '0.8', flow: 'E3D High Flow' }])],
+    });
+    const flow = (await screen.findByLabelText('Nozzle flow')) as HTMLSelectElement;
+    await waitFor(() => expect(flow.value).toBe('E3D High Flow'));
+    expect(screen.getByRole('option', { name: 'E3D High Flow' })).toBeInTheDocument();
+    expect((await slice()).nozzle_volume_type).toEqual(['E3D High Flow']);
+  });
+
   it('follows the first printer when two disagree', async () => {
     setup({
       printer: P2S_08,

@@ -3641,6 +3641,7 @@ export default {
       customHoursLabel: '自訂工作階段有效期（小時）',
       hoursSuffix: '小時',
       warning: '較長的工作階段會削弱自動登出保護。僅建議在受信任的單一使用者部署中使用。',
+      appliesNextSignIn: '從下次登入起生效。如需立即生效，請登出後重新登入。',
     },
 
     // OIDC provider settings
@@ -4034,7 +4035,7 @@ export default {
     passwordPlaceholder: '輸入您的密碼',
     signIn: '登入',
     signingIn: '登入中...',
-    rememberMe: '記住我',
+    rememberMe: '在此裝置上保持登入',
     forgotPassword: '忘記密碼？',
     autologinFailed: '自動SSO登入失敗。請在下方選擇一個提供者以繼續。',
     localDisabledNotice: '本機登入已停用。請使用下方的SSO提供者之一。',
@@ -5744,6 +5745,7 @@ export default {
       label: "噴嘴流量",
       standard: "標準",
       highFlow: "高流量",
+      e3dHighFlow: "E3D 高流量",
       left: "左",
       right: "右",
       fromPrinter: "與 {{name}} 上安裝的一致",
@@ -5929,6 +5931,8 @@ export default {
     maxSpools: '最大線軸數',
     maxSpoolsPlaceholder: '不限',
     maxSpoolsHint: '選填。此處可容納的線軸數量；儲存概覽會顯示空閒位置。',
+    parent: '位於',
+    parentNone: '不在其他位置內',
     maxSpoolsInvalid: '最大線軸數必須是 1 到 1000 之間的整數',
     slotsFree: '剩餘{{free}}個空位',
     slotsFull: '已滿',

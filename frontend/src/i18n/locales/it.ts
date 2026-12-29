@@ -3596,6 +3596,7 @@ export default {
       customHoursLabel: 'Durata personalizzata della sessione in ore',
       hoursSuffix: 'ore',
       warning: 'Le sessioni più lunghe riducono la protezione di disconnessione automatica. Consigliato solo per installazioni mono-utente attendibili.',
+      appliesNextSignIn: 'Vale dal prossimo accesso. Esci e accedi di nuovo per usarlo subito.',
     },
 
     // OIDC provider settings
@@ -4034,7 +4035,7 @@ export default {
     passwordPlaceholder: 'Inserisci la password',
     signIn: 'Accedi',
     signingIn: 'Accesso in corso...',
-    rememberMe: 'Ricordami',
+    rememberMe: 'Resta connesso su questo dispositivo',
     forgotPassword: 'Hai dimenticato la password?',
     autologinFailed: 'Accesso SSO automatico fallito. Scegli un provider qui sotto per continuare.',
     localDisabledNotice: 'L\'accesso locale è disabilitato. Usa uno dei provider SSO qui sotto.',
@@ -5744,6 +5745,7 @@ export default {
       label: "Flusso dell'ugello",
       standard: "Standard",
       highFlow: "Alto flusso",
+      e3dHighFlow: "E3D Alto flusso",
       left: "Sinistro",
       right: "Destro",
       fromPrinter: "Come montato su {{name}}",
@@ -5929,6 +5931,8 @@ export default {
     maxSpools: 'Max bobine',
     maxSpoolsPlaceholder: 'Nessun limite',
     maxSpoolsHint: 'Facoltativo. Quante bobine entrano qui; la panoramica del magazzino mostra gli spazi liberi.',
+    parent: "All'interno di",
+    parentNone: "Non si trova in un'altra posizione",
     maxSpoolsInvalid: 'Il massimo di bobine deve essere un numero intero da 1 a 1000',
     slotsFree: '{{free}} liberi',
     slotsFull: 'pieno',

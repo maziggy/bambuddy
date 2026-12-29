@@ -1823,6 +1823,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                         >
                           <option value="Standard">{t('slice.nozzleFlow.standard')}</option>
                           <option value="High Flow">{t('slice.nozzleFlow.highFlow')}</option>
+                          <option value="E3D High Flow">{t('slice.nozzleFlow.e3dHighFlow')}</option>
                         </select>
                       </label>
                     ))}

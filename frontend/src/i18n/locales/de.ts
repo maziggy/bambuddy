@@ -2066,6 +2066,7 @@ export default {
       noData: 'Keine geplanten Drucke für diesen Tag',
       nothingCommitted: 'Keine festgelegten Pläne in diesem Zeitfenster. Vorgemerkte Einträge, wartende Einträge und ASAP-Aufträge auf inaktiven Druckern werden nicht angezeigt — legen Sie eine geplante Zeit fest oder geben Sie einen vorgemerkten Eintrag frei, damit er hier erscheint.',
       allDoneBy: 'Alle Drucke voraussichtlich fertig um {{time}}',
+      waitingForPlateConfirmation: 'Räumbestätigung fehlt',
       staged: 'Bereitgestellt',
       filterAll: 'Alle anzeigen',
       filterPrinting: 'Druckend',

@@ -2079,6 +2079,7 @@ export default {
       noData: 'Pro tento den nejsou naplánovány žádné tisky',
       nothingCommitted: 'V tomto okně nejsou žádné pevné plány. Připravené a čekající položky ani úlohy „co nejdříve“ na nečinných tiskárnách se nezobrazují – nastavte naplánovaný čas nebo uvolněte připravenou položku, aby se zde zobrazila.',
       allDoneBy: 'Všechny tisky budou podle odhadu hotové do {{time}}',
+      waitingForPlateConfirmation: 'Čeká na potvrzení podložky',
       staged: 'Připraveno',
       filterAll: 'Zobrazit vše',
       filterPrinting: 'Tiskne se',

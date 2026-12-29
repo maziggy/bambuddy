@@ -1974,6 +1974,63 @@ describe('QueuePage', () => {
       expect(bar('Second queued job').title).toBe(baseline.second);
     });
 
+    it('preserves plate-confirmation forecasts and both printers’ live status when jobs are hidden', async () => {
+      const queued = {
+        ...mockQueueItems[0],
+        id: 5,
+        printer_id: 2,
+        printer_name: 'Plate Printer',
+        archive_name: 'Hidden plate waiting job',
+        label: 'other',
+        print_time_seconds: 40 * 60,
+        waiting_reason: 'Waiting for plate confirmation: Plate Printer',
+      };
+      const next = {
+        ...mockQueueItems[0],
+        id: 6,
+        position: 2,
+        printer_id: 2,
+        printer_name: 'Plate Printer',
+        archive_name: 'Matching plate job',
+        label: 'Voorraad',
+        print_time_seconds: 30 * 60,
+      };
+      const requestedStatus = vi.fn();
+      server.use(
+        ...serveQueue([...items, queued, next]),
+        http.get('/api/v1/printers/', () => HttpResponse.json([
+          ...mockPrinters,
+          { ...mockPrinters[0], id: 2, name: 'Plate Printer' },
+        ])),
+        http.get('/api/v1/printers/:id/status', ({ params }) => {
+          const id = Number(params.id);
+          requestedStatus(id);
+          return HttpResponse.json({ id, connected: true, state: 'RUNNING', progress: 77, remaining_time: id === 1 ? 20 : 60 });
+        }),
+      );
+      render(<QueuePage />);
+      // Hide the active print and the first plate-waiting job before the
+      // forecast has finished loading; both printers must still be queried.
+      selectStatus('pending');
+      setLabel('Voorraad');
+      await waitFor(() => {
+        expect(bar('Second queued job').title).toContain(`${time(60)} → ${time(90)}`);
+        expect(bar('Matching plate job').title).toContain(`${time(100)} → ${time(130)}`);
+      });
+      expect(requestedStatus).toHaveBeenCalledWith(1);
+      expect(requestedStatus).toHaveBeenCalledWith(2);
+      expect(hasBar('Running job')).not.toBeInTheDocument();
+      expect(hasBar('Hidden plate waiting job')).not.toBeInTheDocument();
+      expect(screen.getByText('Waiting for plate confirmation')).toBeInTheDocument();
+      const allDoneBy = screen.getByText(/^All prints estimated done by/).textContent;
+      selectStatus('');
+      setLabel('');
+      expect(bar('Running job').title).toContain('77%');
+      expect(bar('Hidden plate waiting job').title).toContain(`${time(60)} → ${time(100)}`);
+      expect(bar('Matching plate job').title).toContain(`${time(100)} → ${time(130)}`);
+      expect(screen.getByText(/^All prints estimated done by/)).toHaveTextContent(allDoneBy!);
+    });
+
     it('shows only printing jobs for Printing without changing their progress', async () => {
       const baseline = await renderForecast();
       selectStatus('printing');
@@ -1988,6 +2045,89 @@ describe('QueuePage', () => {
       expect(screen.getByText('The Timeline only shows pending and printing jobs.')).toBeInTheDocument();
       expect(hasBar('Running job')).not.toBeInTheDocument();
       expect(hasBar('Second queued job')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Timeline plate confirmation (#4104)', () => {
+    it('loads live status for a plate-waiting printer without a printing queue item', async () => {
+      const queued = {
+        ...mockQueueItems[0],
+        archive_name: 'Plate waiting job',
+        waiting_reason: 'Waiting for plate confirmation: Test Printer',
+      };
+      const requestedStatus = vi.fn();
+      server.use(
+        ...serveQueue([queued]),
+        http.get('/api/v1/printers/:id/status', ({ params }) => {
+          requestedStatus(Number(params.id));
+          return HttpResponse.json({
+            id: Number(params.id),
+            connected: true,
+            state: 'RUNNING',
+            remaining_time: 60,
+          });
+        }),
+      );
+
+      render(<QueuePage />);
+      await screen.findByText('Plate waiting job');
+      fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
+
+      await waitFor(() => {
+        expect(requestedStatus).toHaveBeenCalledWith(1);
+        const bar = screen.getByTitle(/^Plate waiting job ·/);
+        const now = Date.now();
+        const tickMs = 2 * 60 * 60 * 1000;
+        const windowStart = Math.floor(now / tickMs) * tickMs;
+        const expected = (now + 60 * 60 * 1000 - windowStart) / (24 * 60 * 60 * 1000) * 100;
+        // The printer's external print adds one hour to the forecast.
+        expect(parseFloat(bar.style.left)).toBeCloseTo(expected, 1);
+      });
+      expect(screen.getByText('Waiting for plate confirmation')).toBeInTheDocument();
+    });
+
+    it('does not fetch printer status for a staged plate-waiting job', async () => {
+      const queued = {
+        ...mockQueueItems[0],
+        archive_name: 'Plate waiting job',
+        waiting_reason: 'Waiting for plate confirmation: Test Printer',
+      };
+      const staged = {
+        ...queued,
+        id: 2,
+        printer_id: 2,
+        position: 2,
+        printer_name: 'Staged Printer',
+        archive_name: 'Staged plate waiting job',
+        waiting_reason: 'Waiting for plate confirmation: Staged Printer',
+        manual_start: true,
+      };
+      const requestedStatus = vi.fn();
+      server.use(
+        ...serveQueue([queued, staged]),
+        http.get('/api/v1/printers/', () => HttpResponse.json([
+          ...mockPrinters,
+          { ...mockPrinters[0], id: 2, name: 'Staged Printer' },
+        ])),
+        http.get('/api/v1/printers/:id/status', ({ params }) => {
+          requestedStatus(Number(params.id));
+          return HttpResponse.json({ id: Number(params.id), connected: true, state: 'IDLE' });
+        }),
+      );
+
+      // Open Timeline directly: queue cards fetch status for pending jobs
+      // independently of the Timeline's own status queries.
+      vi.mocked(localStorage.getItem).mockImplementation(key =>
+        key === 'queue.activeTab' ? 'timeline' : null,
+      );
+      render(<QueuePage />);
+
+      // The eligible printer is a positive control: wait for its status and bar
+      // before asserting that the staged printer was not queried.
+      expect(await screen.findByTitle(/^Plate waiting job ·/)).toBeInTheDocument();
+      expect(requestedStatus).toHaveBeenCalledWith(1);
+      expect(requestedStatus).not.toHaveBeenCalledWith(2);
+      expect(screen.queryByTitle(/^Staged plate waiting job ·/)).not.toBeInTheDocument();
     });
   });
 
@@ -2394,7 +2534,7 @@ describe('QueuePage', () => {
       printer_id: null,
       target_model: 'P1S',
       manual_start: false,
-      waiting_reason: 'Waiting for filament: P1S right (needs more filament) · priority in 60 h',
+      waiting_reason: 'Waiting for filament: P1S right: PLA Red in A3 (196 g left, needs 505 g) · priority in 60 h',
     };
 
     it('asks per printer and retries with skip_filament_check', async () => {

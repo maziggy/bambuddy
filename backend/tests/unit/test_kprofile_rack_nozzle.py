@@ -513,20 +513,21 @@ class TestTheStoredProfileLookupIsPerRackNozzle:
 
 
 class TestSlicingIsLeftAsItWas:
-    """The TPU and E3D nozzles are flows for K profiles only: the slicer takes Standard and High Flow."""
+    """The TPU nozzles are flows for K profiles only. E3D High Flow is sliced for
+    since #4152: both slicer CLIs take it as a flow of their own."""
 
-    @pytest.mark.parametrize("reported", ["HT01", "HU01", "HB01", "HE01"])
-    def test_a_tpu_or_e3d_nozzle_names_no_flow_to_slice_for(self, reported):
+    @pytest.mark.parametrize("reported", ["HT01", "HU01", "HE01"])
+    def test_a_tpu_nozzle_names_no_flow_to_slice_for(self, reported):
         from backend.app.services.nozzle_volume_type import flow_of
 
         assert flow_of(reported) is None
 
-    def test_the_slice_request_takes_standard_and_high_flow_only(self):
+    def test_the_slice_request_takes_no_tpu_flow(self):
         from backend.app.schemas.slicer import SliceRequest
 
         annotation = str(SliceRequest.model_fields["nozzle_volume_type"].annotation)
-        assert "Standard" in annotation and "High Flow" in annotation
-        assert "TPU" not in annotation and "E3D" not in annotation
+        assert "Standard" in annotation and "High Flow" in annotation and "E3D High Flow" in annotation
+        assert "TPU" not in annotation
 
     def test_a_tpu_nozzle_in_an_h2c_rack_is_matched_as_before(self):
         from backend.app.services.bambu_mqtt import _rack_slot_is_eligible
@@ -535,3 +536,18 @@ class TestSlicingIsLeftAsItWas:
 
         assert _rack_slot_is_eligible(tpu, "0.4", "Standard") is True
         assert _rack_slot_is_eligible(tpu, "0.4", "High Flow") is False
+
+    def test_an_e3d_nozzle_in_an_h2c_rack_is_a_flow_of_its_own(self):
+        """#4152: E3D High Flow read as Standard put an E3D group on a Standard nozzle."""
+        from backend.app.services.bambu_mqtt import _rack_slot_is_eligible
+
+        e3d = {"id": 16, "diameter": "0.4", "type": "HB01"}
+        standard = {"id": 17, "diameter": "0.4", "type": "HS01"}
+
+        assert _rack_slot_is_eligible(e3d, "0.4", "E3D High Flow") is True
+        assert _rack_slot_is_eligible(standard, "0.4", "E3D High Flow") is False
+        assert _rack_slot_is_eligible(e3d, "0.4", "Standard") is False
+        assert _rack_slot_is_eligible(e3d, "0.4", "High Flow") is False
+        assert _rack_slot_is_eligible({"id": 18, "diameter": "0.4", "type": ""}, "0.4", "E3D High Flow") is True
+        # A flow name or code it doesn't know is matched as before.
+        assert _rack_slot_is_eligible(e3d, "0.4", "Hybrid") is True

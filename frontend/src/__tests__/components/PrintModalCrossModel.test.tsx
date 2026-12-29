@@ -79,6 +79,22 @@ function renderCrossModel() {
 describe('PrintModal cross-model mode', () => {
   beforeEach(() => mockBackend());
 
+  it('names a spool loaded on both models after the first assigned one (#4093)', async () => {
+    const tray = { type: 'PLA', color: '#2F2E30', tray_info_idx: 'GFL99', tray_sub_brands: '', extruder_id: null };
+    server.use(
+      http.get('/api/v1/printers/available-filaments', ({ request }) =>
+        HttpResponse.json([
+          { ...tray, color_name: new URL(request.url).searchParams.get('model') === 'H2D' ? 'Charcoal Black' : null },
+        ]),
+      ),
+    );
+    renderCrossModel();
+
+    fireEvent.click(await screen.findByRole('combobox', { name: /filament override for/i }));
+    const listbox = await screen.findByRole('listbox');
+    await waitFor(() => expect(within(listbox).getAllByText('PLA (Charcoal Black)')).toHaveLength(1));
+  });
+
   it('does not select the default printer the hidden picker would have shown', async () => {
     // A selected printer behind the candidate list would bring up a filament
     // mapping panel for a printer nobody picked.

@@ -106,7 +106,7 @@ import { ThumbnailHoverPreview } from '../components/ThumbnailHoverPreview';
 import { buildLoadedFilaments, type LoadedFilament } from '../hooks/useFilamentMapping';
 import { useExternalSlots } from '../utils/externalSlot';
 import { hasGcodeSnippets, useUiSettings } from '../hooks/useUiSettings';
-import { formatWaitingReason, isShortFilamentWaitingReason } from '../utils/waitingReason';
+import { formatWaitingReason, isPlateConfirmationWaitingReason, isShortFilamentWaitingReason } from '../utils/waitingReason';
 
 
 type QueueFilamentDisplay = {
@@ -2619,20 +2619,28 @@ export function QueuePage() {
     return () => clearInterval(id);
   }, [hasEtas]);
 
-  // On Timeline, even a hidden running job supplies its live end time to
-  // the jobs chained behind it.
-  const activePrinterIds = useMemo(() => {
+  // The Timeline needs live status for hidden running jobs and pinned jobs
+  // waiting for plate confirmation, even when filters hide those jobs.
+  const printerStatusIds = useMemo(() => {
     const ids = new Set<number>();
     const items = isTimeline ? activeQueue ?? EMPTY_QUEUE : activeItems;
     items.forEach(item => {
       if (item.status === 'printing' && item.printer_id) ids.add(item.printer_id);
     });
+    if (isTimeline) {
+      for (const item of items) {
+        if (item.status === 'pending' && !item.manual_start && item.printer_id != null &&
+            isPlateConfirmationWaitingReason(item.waiting_reason)) {
+          ids.add(item.printer_id);
+        }
+      }
+    }
     return Array.from(ids);
   }, [isTimeline, activeQueue, activeItems]);
 
-  // Fetch printer statuses for printers with active jobs
+  // Fetch printer statuses for the printers the current view needs.
   const printerStatusQueries = useQueries({
-    queries: activePrinterIds.map(printerId => ({
+    queries: printerStatusIds.map(printerId => ({
       queryKey: ['printerStatus', printerId],
       queryFn: () => api.getPrinterStatus(printerId),
       refetchInterval: 5000,
@@ -2642,22 +2650,23 @@ export function QueuePage() {
   // Build a map of printer_id -> state for quick lookup
   const printerStateMap = useMemo(() => {
     const map: Record<number, string | null> = {};
-    activePrinterIds.forEach((printerId, index) => {
+    printerStatusIds.forEach((printerId, index) => {
       const result = printerStatusQueries[index];
       if (result?.data?.state) {
         map[printerId] = result.data.state;
       }
     });
     return map;
-  }, [activePrinterIds, printerStatusQueries]);
+  }, [printerStatusIds, printerStatusQueries]);
 
   // Build a map of printer_id -> full status for timeline view
   const printerStatusMap = useMemo(() => {
-    const map: Record<number, { progress?: number; remaining_time?: number; state?: string }> = {};
-    activePrinterIds.forEach((printerId, index) => {
+    const map: Record<number, { connected: boolean; progress?: number; remaining_time?: number; state?: string }> = {};
+    printerStatusIds.forEach((printerId, index) => {
       const result = printerStatusQueries[index];
       if (result?.data) {
         map[printerId] = {
+          connected: result.data.connected,
           progress: result.data.progress ?? undefined,
           remaining_time: result.data.remaining_time ?? undefined,
           state: result.data.state ?? undefined,
@@ -2665,7 +2674,7 @@ export function QueuePage() {
       }
     });
     return map;
-  }, [activePrinterIds, printerStatusQueries]);
+  }, [printerStatusIds, printerStatusQueries]);
 
   // Filtered and sorted by the server; see the history query above.
   const historyItems = historyPage?.items ?? EMPTY_QUEUE;

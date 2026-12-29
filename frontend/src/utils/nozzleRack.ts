@@ -1,5 +1,6 @@
 import type { NozzleRackSlot } from '../api/client';
 import type { RackGroupInfo, RackPositionOption } from '../components/PrintModal/types';
+import { normaliseFlow, volumeTypeFlow } from './nozzleFlow';
 
 /**
  * H2C nozzle-rack position helpers (#1784).
@@ -71,9 +72,13 @@ export function isRackSlotEligible(
 
   // Flow type: the printer reports a code ("HS", "HH01"), the slice a name
   // ("High Flow"). Compared only when both are stated, so a printer that omits
-  // the code is not thereby ruled out.
+  // the code is not thereby ruled out. E3D High Flow (HB) is a flow of its
+  // own, not Standard (#4152); the TPU nozzles are matched as before. Mirrors
+  // `_rack_slot_is_eligible`.
   const wanted = (group.volume_type || '').trim().toLowerCase();
   if (wanted && slot.nozzle_type) {
+    const codes = [volumeTypeFlow(group.volume_type), normaliseFlow(slot.nozzle_type)];
+    if (codes[0] && codes[1] && codes.includes('HB')) return codes[0] === codes[1];
     const isHighFlow = slot.nozzle_type.toUpperCase().startsWith('HH');
     if (wanted.startsWith('high flow') !== isHighFlow) return false;
   }

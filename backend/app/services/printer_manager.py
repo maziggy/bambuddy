@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.printer import Printer
+from backend.app.services import camera_switch
 from backend.app.services.bambu_mqtt import (
     STAGE_NAMES,
     BambuMQTTClient,
@@ -22,6 +23,7 @@ from backend.app.services.panda_breath import panda_breath_service
 from backend.app.services.pause_eta import next_pause
 from backend.app.utils.ams_humidity import ams_humidity_percent
 from backend.app.utils.kprofile_lookup import build_slot_k_resolver
+from backend.app.utils.printer_cameras import camera_name, exposed_cameras
 from backend.app.utils.printer_models import model_rack_ams
 from backend.app.utils.tray_ids import (
     RACK_SLOT_COUNT,
@@ -633,9 +635,37 @@ class PrinterManager:
                 setting = setting_is_true(await get_setting(db, "require_plate_clear"))
                 if not plate_clear.applies(printer_id, setting):
                     return
-                await notification_service.on_plate_clear_required(printer_id, printer.name, db)
+                job_name = await self._finished_job_name(db, printer_id, state)
+                await notification_service.on_plate_clear_required(printer_id, printer.name, db, job_name=job_name)
         except Exception as e:
             logger.warning("Failed to send plate-clear notification for printer %d: %s", printer_id, e)
+
+    async def _finished_job_name(self, db: AsyncSession, printer_id: int, state: PrinterState | None) -> str | None:
+        """The job that just ended on a printer, for the plate-clear notification (#3641).
+
+        The archive of that print as ``running_print_archive`` finds it (#3327),
+        named by its file the way the other notifications are. A print with no
+        archive (archiving off for the printer or globally) is named by the
+        printer's own subtask name, never by an older archive or queue item.
+        Left for the notification to tidy (extension, folder). None when
+        nothing is known.
+        """
+        if state is None:
+            return None
+        try:
+            from backend.app.main import running_print_archive
+
+            # The print has ended: its archive need no longer be printing.
+            archive = await running_print_archive(db, printer_id, state, printing_only=False, by_name=True)
+            filename = getattr(archive, "filename", None)
+            if isinstance(filename, str) and filename.strip():
+                return filename
+        except Exception as e:
+            logger.debug("Could not look up the archive of the print that ended on printer %d: %s", printer_id, e)
+        subtask = getattr(state, "subtask_name", None)
+        if isinstance(subtask, str) and subtask.strip():
+            return subtask.strip()
+        return None
 
     async def _printer_info_from_db(self, printer_id: int) -> PrinterInfo | None:
         """Name and serial for a printer with no registered client."""
@@ -942,6 +972,12 @@ class PrinterManager:
             if self._on_drying_complete:
                 self._schedule_async(self._on_drying_complete(printer_id, ams_id))
 
+        def on_liveview_camera(camera: int):
+            # A switch made anywhere (Bambuddy, Studio, Handy, the screen):
+            # drop the old camera's frames and restart the stream (#3870).
+            # Runs on the MQTT thread and cannot raise.
+            camera_switch.note_report(printer_id, camera)
+
         def on_drying_cycle_end(cycle: DryingCycleEnd):
             if self._on_drying_cycle_end:
                 self._schedule_async(self._on_drying_cycle_end(printer_id, cycle))
@@ -974,6 +1010,7 @@ class PrinterManager:
             on_finish_photo_moment=on_finish_photo_moment,
             on_assignment_verified=on_assignment_verified,
             on_tray_change=on_tray_change,
+            on_liveview_camera=on_liveview_camera,
         )
 
         client.connect()
@@ -1957,6 +1994,9 @@ def printer_state_to_dict(
         "air_purifier": state.air_purifier.to_dict(),
         # Chamber light state
         "chamber_light": state.chamber_light,
+        # Live-view cameras (#3870); the websocket merge needs them as REST has them.
+        "cameras": exposed_cameras(state.liveview_cameras),
+        "active_camera": camera_name(state.liveview_camera),
         # Active extruder for dual-nozzle printers (0=right, 1=left)
         "active_extruder": state.active_extruder,
         # Print speed mode (1=silent, 2=standard, 3=sport, 4=ludicrous)

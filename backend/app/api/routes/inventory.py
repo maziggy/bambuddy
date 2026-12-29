@@ -9,7 +9,7 @@ import httpx
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import case, delete, func, select, text
+from sqlalchemy import case, delete, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -1555,13 +1555,27 @@ async def sync_from_filamentcolors(
 @router.get("/spools", response_model=list[SpoolResponse])
 async def list_spools(
     include_archived: bool = False,
+    location_id: list[int] | None = Query(None),
+    no_location: bool = False,
     db: AsyncSession = Depends(get_db, scope="function"),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_READ),
 ):
-    """List all spools, excluding archived by default."""
+    """List all spools, excluding archived by default.
+
+    ``location_id`` (repeatable) and ``no_location`` narrow the list to those
+    storage locations, or to spools without one; together they mean either
+    (#4163). An unknown id matches nothing.
+    """
     query = select(Spool).options(*spool_response_loads())
     if not include_archived:
         query = query.where(Spool.archived_at.is_(None))
+    if location_id or no_location:
+        wanted = []
+        if location_id:
+            wanted.append(Spool.location_id.in_(location_id))
+        if no_location:
+            wanted.append(Spool.location_id.is_(None))
+        query = query.where(or_(*wanted))
     query = query.order_by(Spool.material, Spool.brand, Spool.color_name)
     result = await db.execute(query)
     return list(result.scalars().all())

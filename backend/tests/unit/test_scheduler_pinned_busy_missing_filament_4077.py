@@ -9,11 +9,14 @@ nothing.
 """
 
 import json
+import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from sqlalchemy import update
 
-from backend.app.services.print_scheduler import PrintScheduler
+from backend.app.models.printer import Printer
+from backend.app.services.print_scheduler import PrintScheduler, _hold_part
 from backend.app.services.queue_todo import FilamentHold, todo_filament_from_requirement
 from backend.tests.unit.test_scheduler_filament_wait_taken_4020 import PLA
 from backend.tests.unit.test_scheduler_loaded_filament_first_3587 import (
@@ -384,6 +387,52 @@ class TestThePrintersOwnHoldIsTold:
         assert self._told(waiting) == [reason]
 
     @pytest.mark.asyncio
+    async def test_loading_as_the_printer_reaches_its_plate_tells_the_plate(self, ctx):
+        """The filament loaded and the print ended between two passes: the plate is still news."""
+        await _mode(ctx, hours="None")
+        item_id = await _add_item(ctx, printer_id=1)
+        scheduler = PrintScheduler()
+        waiting = AsyncMock()
+
+        await self._pass(ctx, scheduler, item_id, waiting)
+        reason = await self._pass(ctx, scheduler, item_id, waiting, "plate", lacks=False)
+
+        assert reason == self.HOLDS["plate"]
+        assert self._told(waiting) == [f"Waiting for filament: {_BROWN_TEXT} | Busy: X1C-1", self.HOLDS["plate"]]
+
+    @pytest.mark.asyncio
+    async def test_a_printer_in_its_upload_cool_off_stays_silent(self, ctx):
+        """Its refusal already told the job waits (#3409, #3474): the hold next to the filament is not told again."""
+        await _mode(ctx, hours="None")
+        item_id = await _add_item(ctx, printer_id=1)
+        scheduler = PrintScheduler()
+        waiting = AsyncMock()
+
+        await self._pass(ctx, scheduler, item_id, waiting)
+        scheduler._upload_backoff[1] = time.monotonic() + 600
+        reason = await self._pass(ctx, scheduler, item_id, waiting)
+
+        assert reason.startswith(f"Waiting for filament: {_BROWN_TEXT} | ")
+        assert "Busy: X1C-1" not in reason
+        assert self._told(waiting) == [f"Waiting for filament: {_BROWN_TEXT} | Busy: X1C-1"]
+
+    @pytest.mark.asyncio
+    async def test_a_separator_in_the_printers_name_tells_its_hold_once(self, ctx):
+        await _mode(ctx, hours="None")
+        async with ctx.session_maker() as db:
+            await db.execute(update(Printer).where(Printer.id == 1).values(name="Farm | X1C"))
+            await db.commit()
+        item_id = await _add_item(ctx, printer_id=1)
+        scheduler = PrintScheduler()
+        waiting = AsyncMock()
+
+        for _ in range(3):
+            reason = await self._pass(ctx, scheduler, item_id, waiting, "plate")
+
+        assert reason == f"Waiting for filament: {_BROWN_TEXT} | Waiting for plate confirmation: Farm | X1C"
+        assert self._told(waiting) == [reason]
+
+    @pytest.mark.asyncio
     async def test_a_sensor_hold_stays_silent(self, ctx):
         """An open door shows on the row and is never an alert (#1148)."""
         await _mode(ctx)
@@ -412,3 +461,17 @@ async def test_a_stored_empty_mapping_is_kept_for_start(ctx):
             assert await scheduler._mapping_on_own_printer(db, 1, await _get(ctx, item_id)) == []
 
     compute.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("reason", "hold"),
+    [
+        ("Waiting for filament: PLA Red | Busy: X1C-1", "Busy: X1C-1"),
+        ("Waiting for filament: PLA Red | Busy: Farm | X1C · priority in 5 h", "Busy: Farm | X1C"),
+        ("Waiting for plate confirmation: X1C-1", "Waiting for plate confirmation: X1C-1"),
+        ("Waiting for filament: PLA Red", "Waiting for filament: PLA Red"),
+        (None, ""),
+    ],
+)
+def test_the_hold_part_of_a_reason(reason, hold):
+    assert _hold_part(reason) == hold

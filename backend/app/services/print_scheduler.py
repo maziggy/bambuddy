@@ -1153,9 +1153,18 @@ def _is_filament_wait(reason: str | None) -> bool:
     return bool(reason) and (_FILAMENT_WAIT_PREFIX in reason or _NO_MATCH_PREFIX in reason)
 
 
-def _reason_parts(reason: str | None) -> list[str]:
-    """A waiting reason's clauses, without the priority suffix (#3587)."""
-    return _PRIORITY_IN_RE.sub("", reason or "").removesuffix(_HAS_PRIORITY).split(" | ")
+def _hold_part(reason: str | None) -> str:
+    """The printer's own hold in a pinned job's reason, without the priority suffix (#4077).
+
+    A taken printer's reason is the filament it lacks first, then the hold:
+    "Waiting for filament: <wanted> | <hold>". Cut at the first separator, since
+    the hold ends with the printer's name, which may contain one itself. Any
+    other reason is returned whole.
+    """
+    stripped = _PRIORITY_IN_RE.sub("", reason or "").removesuffix(_HAS_PRIORITY)
+    if stripped.startswith(_FILAMENT_WAIT_PREFIX) and " | " in stripped:
+        return stripped.split(" | ", 1)[1]
+    return stripped
 
 
 def _describe_unmatched(unmatched: list[dict]) -> str:
@@ -3361,8 +3370,11 @@ class PrintScheduler:
                 if item.waiting_reason == reason:
                     return
                 # Busy-only and empty are the same thing here: neither is the
-                # queue asking the user for anything.
-                was_asking = bool(item.waiting_reason) and not self._is_busy_only(item.waiting_reason)
+                # queue asking the user for anything. Of a filament wait named
+                # next to the printer's hold, the hold counts (#4077): loading
+                # the filament as the printer reaches its plate is still news.
+                before = _hold_part(item.waiting_reason)
+                was_asking = bool(before) and not self._is_busy_only(before)
                 item.waiting_reason = reason
                 await db.commit()
                 if not notify or not reason or was_asking or self._is_busy_only(reason):
@@ -3452,7 +3464,7 @@ class PrintScheduler:
                     pinned_printers.get(item.printer_id, ("", ""))[1] if item.printer_id else "",
                     filaments=wanted_filaments,
                 )
-                known = reason in _reason_parts(previous_reason)
+                known = _hold_part(previous_reason) == reason
                 if notify and not told and not known and not self._is_busy_only(reason):
                     await notify_hold(item, reason)
                 skip_reasons["filament_wait"] = skip_reasons.get("filament_wait", 0) + 1

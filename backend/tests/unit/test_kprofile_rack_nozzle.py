@@ -20,6 +20,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from backend.app.services.bambu_mqtt import (
+    SEQUENCE_ID_START,
     BambuMQTTClient,
     kprofile_nozzle_fields,
     kprofile_nozzle_pos,
@@ -216,7 +217,7 @@ class TestAPrinterWithoutARackIsSentWhatItWasBefore:
             "command": "extrusion_cali_set",
             "filaments": [self._entry()],
             "nozzle_diameter": "0.4",
-            "sequence_id": "1",
+            "sequence_id": str(SEQUENCE_ID_START + 1),
         }
 
     def test_an_edit_in_place(self, client):
@@ -243,7 +244,7 @@ class TestAPrinterWithoutARackIsSentWhatItWasBefore:
             "command": "extrusion_cali_set",
             "filaments": [self._entry(), self._entry()],
             "nozzle_diameter": "0.4",
-            "sequence_id": "1",
+            "sequence_id": str(SEQUENCE_ID_START + 1),
         }
 
     def test_a_delete(self, client):
@@ -256,7 +257,7 @@ class TestAPrinterWithoutARackIsSentWhatItWasBefore:
             "filament_id": "GFL99",
             "nozzle_diameter": "0.4",
             "nozzle_id": "HS00-0.4",
-            "sequence_id": "1",
+            "sequence_id": str(SEQUENCE_ID_START + 1),
         }
         # A dual-nozzle printer's delete carries no setting_id, before and now.
         if client.model not in ("H2D", "H2C"):

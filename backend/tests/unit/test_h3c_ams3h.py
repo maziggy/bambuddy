@@ -964,7 +964,7 @@ class TestFilamentWeight:
     def test_without_a_weight_the_setting_is_sent_as_before(self):
         client = _wired(_ingested())
         assert self._set(client, weight=None) == "0"
-        assert client._weights_after_setting == {}
+        assert client._acks.pending_count == 0
 
     @pytest.mark.parametrize(
         ("model", "ams_id", "weight"),

@@ -18,6 +18,7 @@ from backend.tests.unit.test_scheduler_loaded_filament_first_3587 import (
     _BROWN,
     _BROWN_TEXT,
     _DEFICIT,
+    _DEFICIT_TEXT,
     _add_item,
     _dispatched,
     _get,
@@ -134,7 +135,14 @@ class TestMatcherShortIsMissing:
         ):
             async with ctx.session_maker() as db:
                 result = await scheduler._find_idle_printer_for_model(
-                    db, "X1C", set(), is_short=is_short, short_is_missing=True, holds_out=holds, **kwargs
+                    db,
+                    "X1C",
+                    set(),
+                    is_short=is_short,
+                    short_is_missing=True,
+                    short_text=AsyncMock(return_value=_DEFICIT_TEXT),
+                    holds_out=holds,
+                    **kwargs,
                 )
         return result, holds
 
@@ -156,7 +164,7 @@ class TestMatcherShortIsMissing:
             (printer_id, reason), holds = await self._find(ctx, scheduler, {3}, filament_overrides=FORCED_RED)
         assert printer_id is None
         assert reason == (
-            "No matching material/color. Waiting on PLA (Red) | Waiting for filament: X1C-3 (needs more filament)"
+            f"No matching material/color. Waiting on PLA (Red) | Waiting for filament: X1C-3: {_DEFICIT_TEXT}"
         )
         assert holds == {1: [RED], 2: [RED], 3: []}  # no reader for the short printer: nothing to name
 
@@ -170,7 +178,7 @@ class TestMatcherShortIsMissing:
         ):
             (printer_id, reason), holds = await self._find(ctx, scheduler, {3}, required_filament_types=["PLA"])
         assert printer_id is None
-        assert reason == ("Waiting for filament: X1C-1 (needs PLA); X1C-2 (needs PLA); X1C-3 (needs more filament)")
+        assert reason == f"Waiting for filament: X1C-1 (needs PLA); X1C-2 (needs PLA); X1C-3: {_DEFICIT_TEXT}"
         assert holds == {1: [PLA], 2: [PLA], 3: []}
 
 
@@ -302,8 +310,8 @@ class TestShortPrintersAreRecorded:
 
         reason = (await _get(ctx, item_id)).waiting_reason
         assert reason == (
-            "Waiting for filament: X1C-1 (needs more filament); X1C-2 (needs more filament); "
-            "X1C-3 (needs more filament) · priority in 38 h"
+            f"Waiting for filament: X1C-1: {_DEFICIT_TEXT}; X1C-2: {_DEFICIT_TEXT}; X1C-3: {_DEFICIT_TEXT}"
+            " · priority in 38 h"
         )
         holds = scheduler.filament_holds_snapshot()[item_id]
         assert sorted(holds, key=lambda h: h.printer_id) == _holds_on_all_x1c(item_id)
@@ -361,11 +369,12 @@ class TestShortPrintersAreRecorded:
                     is_short=is_short,
                     short_is_missing=True,
                     short_filaments=short_filaments,
+                    short_text=AsyncMock(return_value=_DEFICIT_TEXT),
                     holds_out=holds,
                 )
         assert printer_id is None
         assert reason == (
-            "No matching material/color. Waiting on PLA (Red) | Waiting for filament: X1C-3 (needs more filament)"
+            f"No matching material/color. Waiting on PLA (Red) | Waiting for filament: X1C-3: {_DEFICIT_TEXT}"
         )
         assert holds == {1: [RED], 2: [RED], 3: [PLA]}
 

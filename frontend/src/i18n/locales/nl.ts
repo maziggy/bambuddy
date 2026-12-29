@@ -5792,6 +5792,7 @@ export default {
       label: "Mondstukdoorstroming",
       standard: "Standaard",
       highFlow: "Hoge doorstroming",
+      e3dHighFlow: "E3D Hoge doorstroming",
       left: "Links",
       right: "Rechts",
       fromPrinter: "Zoals gemonteerd in {{name}}",

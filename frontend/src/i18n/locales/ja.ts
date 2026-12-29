@@ -5757,6 +5757,7 @@ export default {
       label: "ノズルの流量",
       standard: "標準",
       highFlow: "高流量",
+      e3dHighFlow: "E3D 高流量",
       left: "左",
       right: "右",
       fromPrinter: "{{name}} に装着されたもの",

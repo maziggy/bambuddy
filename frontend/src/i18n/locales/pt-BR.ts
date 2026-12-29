@@ -5744,6 +5744,7 @@ export default {
       label: "Fluxo do bico",
       standard: "Padrão",
       highFlow: "Alto fluxo",
+      e3dHighFlow: "E3D Alto fluxo",
       left: "Esquerdo",
       right: "Direito",
       fromPrinter: "Como instalado em {{name}}",

@@ -5757,6 +5757,7 @@ export default {
       label: "Düsendurchfluss",
       standard: "Standard",
       highFlow: "High Flow",
+      e3dHighFlow: "E3D High Flow",
       left: "Links",
       right: "Rechts",
       fromPrinter: "Wie in {{name}} eingebaut",

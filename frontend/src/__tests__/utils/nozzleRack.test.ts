@@ -83,6 +83,19 @@ describe('eligibility', () => {
     expect(isRackSlotEligible(slot(16, { nozzle_type: 'HS' }), group())).toBe(false);
   });
 
+  it('takes E3D High Flow as a flow of its own (#4152)', () => {
+    const e3d = group({ volume_type: 'E3D High Flow' });
+    expect(isRackSlotEligible(slot(16, { nozzle_type: 'HB01' }), e3d)).toBe(true);
+    expect(isRackSlotEligible(slot(16, { nozzle_type: 'HS01' }), e3d)).toBe(false);
+    expect(isRackSlotEligible(slot(16, { nozzle_type: 'HB01' }), group({ volume_type: 'Standard' }))).toBe(false);
+    expect(isRackSlotEligible(slot(16, { nozzle_type: 'HB01' }), group())).toBe(false);
+    expect(isRackSlotEligible(slot(16, { nozzle_type: '' }), e3d)).toBe(true);
+    // A flow name or code it doesn't know is matched as before.
+    expect(isRackSlotEligible(slot(16, { nozzle_type: 'HB01' }), group({ volume_type: 'Hybrid' }))).toBe(true);
+    // The TPU nozzles are matched as before.
+    expect(isRackSlotEligible(slot(16, { nozzle_type: 'HU01' }), group({ volume_type: 'Standard' }))).toBe(true);
+  });
+
   it('does not rule out a printer that reports no flow type', () => {
     expect(isRackSlotEligible(slot(16, { nozzle_type: '' }), group())).toBe(true);
   });

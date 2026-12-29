@@ -5744,6 +5744,7 @@ export default {
       label: "喷嘴流量",
       standard: "标准",
       highFlow: "高流量",
+      e3dHighFlow: "E3D 高流量",
       left: "左",
       right: "右",
       fromPrinter: "与 {{name}} 上安装的一致",

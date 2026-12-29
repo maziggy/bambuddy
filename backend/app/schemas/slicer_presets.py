@@ -146,7 +146,7 @@ class LoadedSpoolNozzle(BaseModel):
     # MQTT extruder id: 0 = right/main, 1 = left on a dual-nozzle printer.
     extruder_id: int
     diameter: str | None = None
-    # "Standard" or "High Flow"; None when the printer reports a material
+    # "Standard", "High Flow" or "E3D High Flow"; None when the printer reports a material
     # (X1 / P1) or nothing.
     flow: str | None = None
 

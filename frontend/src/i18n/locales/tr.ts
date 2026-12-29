@@ -5746,6 +5746,7 @@ export default {
       label: "Nozul akışı",
       standard: "Standart",
       highFlow: "Yüksek akış",
+      e3dHighFlow: "E3D Yüksek akış",
       left: "Sol",
       right: "Sağ",
       fromPrinter: "{{name}} üzerinde takılı olduğu gibi",

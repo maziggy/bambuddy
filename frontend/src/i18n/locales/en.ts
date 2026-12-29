@@ -5795,6 +5795,7 @@ export default {
       label: "Nozzle flow",
       standard: "Standard",
       highFlow: "High Flow",
+      e3dHighFlow: "E3D High Flow",
       left: "Left",
       right: "Right",
       fromPrinter: "As fitted on {{name}}",

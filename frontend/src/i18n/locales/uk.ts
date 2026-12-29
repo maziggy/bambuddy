@@ -5795,6 +5795,7 @@ export default {
       label: "Витрата сопла",
       standard: "Стандартне",
       highFlow: "Висока витрата",
+      e3dHighFlow: "E3D Висока витрата",
       left: "Ліве",
       right: "Праве",
       fromPrinter: "Як встановлено на {{name}}",

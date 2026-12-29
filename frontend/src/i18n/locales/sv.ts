@@ -6771,6 +6771,10 @@ errors: {
       outOfStock: "slut i lager",
       connectHint: "Anslut 3D Filament Profiles under Inställningar > Filament för att söka spolar via streckkod.",
       linkSaveFailed: "Spolen sparades, men inte dess länk till 3D Filament Profiles.",
+      alsoApply: "Använd även på matchande spolar",
+      alsoApplyHint: "Kopierar märke, material, undertyp, färg och länk, samt förinställningen om spolen saknar en. Vikt, anteckning, kategori och plats ändras inte.",
+      alsoApplyFailed: "Spolen sparades, men alla matchande spolar uppdaterades inte. Spara igen för att försöka på nytt.",
+      alsoApplyLinkFailed: "De matchande spolarna uppdaterades, men länken till 3D Filament Profiles sparades inte för {{spools}}. Spara igen för att försöka på nytt.",
       errors: {
         disconnected: "3D Filament Profiles accepterar inte längre anslutningen. Anslut igen under Inställningar.",
         noAccess: "Din 3D Filament Profiles-plan omfattar inte detta.",

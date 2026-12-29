@@ -6681,6 +6681,10 @@ export default {
       outOfStock: "缺貨",
       connectHint: "在 設定 > 耗材 中連接 3D Filament Profiles，即可用條碼查詢料盤。",
       linkSaveFailed: "料盤已儲存，但其 3D Filament Profiles 連結未儲存。",
+      alsoApply: "同時套用到相符的料盤",
+      alsoApplyHint: "複製品牌、材料、子類型、顏色和連結；僅當料盤沒有預設時才複製預設。重量、備註、類別和位置維持不變。",
+      alsoApplyFailed: "此料盤已儲存，但部分相符的料盤未更新。再次儲存即可重試。",
+      alsoApplyLinkFailed: "相符的料盤已更新，但 {{spools}} 的 3D Filament Profiles 連結未儲存。再次儲存即可重試。",
       errors: {
         disconnected: "3D Filament Profiles 不再接受此連線。請在設定中重新連接。",
         noAccess: "您的 3D Filament Profiles 方案不包含此功能。",

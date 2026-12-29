@@ -6671,6 +6671,10 @@ export default {
       outOfStock: "stokta yok",
       connectHint: "Makaraları barkodla aramak için Ayarlar > Filament bölümünden 3D Filament Profiles'ı bağlayın.",
       linkSaveFailed: "Makara kaydedildi ancak 3D Filament Profiles bağlantısı kaydedilmedi.",
+      alsoApply: "Eşleşen makaralara da uygula",
+      alsoApplyHint: "Marka, malzeme, alt tür, renk ve bağlantıyı, ön ayarı ise yalnızca olmayan makaralara kopyalar. Ağırlık, not, kategori ve konum değişmez.",
+      alsoApplyFailed: "Bu makara kaydedildi ancak eşleşen makaraların tümü güncellenmedi. Yeniden denemek için tekrar kaydedin.",
+      alsoApplyLinkFailed: "Eşleşen makaralar güncellendi ancak 3D Filament Profiles bağlantısı şunlar için kaydedilmedi: {{spools}}. Yeniden denemek için tekrar kaydedin.",
       errors: {
         disconnected: "3D Filament Profiles artık bu bağlantıyı kabul etmiyor. Ayarlar'dan yeniden bağlanın.",
         noAccess: "3D Filament Profiles planınız bunu içermiyor.",

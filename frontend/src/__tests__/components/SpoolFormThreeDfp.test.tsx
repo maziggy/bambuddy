@@ -29,6 +29,7 @@ vi.mock('../../api/client', () => ({
     createSpool: vi.fn().mockResolvedValue({ id: 99 }),
     createSpoolmanInventorySpool: vi.fn().mockResolvedValue({ id: 88 }),
     updateSpool: vi.fn().mockResolvedValue({ id: 1 }),
+    bulkUpdateSpools: vi.fn().mockResolvedValue({ updated: 1, not_found: [] }),
     saveSpoolKProfiles: vi.fn().mockResolvedValue([]),
     getSpoolFilamentPresets: vi.fn().mockResolvedValue([]),
     getPresetNozzleRange: vi.fn().mockResolvedValue({ nozzle_temp_min: null, nozzle_temp_max: null, source: null }),
@@ -282,5 +283,111 @@ describe('SpoolFormModal + 3D Filament Profiles', () => {
     );
     expect(screen.queryByPlaceholderText('Barcode, filament id or link')).not.toBeInTheDocument();
     expect(api.threedfpGetFilament).not.toHaveBeenCalled();
+  });
+
+  describe('matching spools (#4101)', () => {
+    const twin = { ...existingSpool, id: 2, slicer_filament: null, slicer_filament_name: null, note: 'Sealed one' };
+    const twinWithPreset = { ...existingSpool, id: 3, slicer_filament: 'GFL05' };
+    const blue = { ...existingSpool, id: 4, color_name: 'Blue' };
+
+    beforeEach(() => {
+      vi.mocked(api.getSpools).mockResolvedValue([existingSpool, twin, twinWithPreset, blue]);
+      vi.mocked(api.bulkUpdateSpools).mockResolvedValue({ updated: 1, not_found: [] });
+      vi.mocked(api.setThreedfpSpoolLink).mockResolvedValue({ filament_id: 101 });
+    });
+
+    const renderForm = (spoolmanMode = false) => {
+      const onClose = vi.fn();
+      render(<SpoolFormModal isOpen={true} onClose={onClose} spool={existingSpool} mode="edit" currencySymbol="$" spoolmanMode={spoolmanMode} />);
+      return onClose;
+    };
+    const save = () => fireEvent.click(screen.getByRole('button', { name: /save/i }));
+
+    it('gives the ticked ones the product details and link, and nothing else', async () => {
+      const onClose = renderForm();
+      await lookUp('101');
+      fireEvent.click(await screen.findByRole('checkbox', { name: /#2 ?Sealed one/ }));
+      fireEvent.click(screen.getByRole('checkbox', { name: /#3/ }));
+      expect(screen.queryByRole('checkbox', { name: /#4/ })).toBeNull();
+
+      save();
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(vi.mocked(api.bulkUpdateSpools).mock.calls).toEqual([
+        [[2, 3], {
+          material: 'PLA', brand: 'Bambu Lab', subtype: 'Matte', color_name: 'Jade White',
+          rgba: 'F0F0E8FF', extra_colors: null, effect_type: null,
+        }],
+        // Only the one without a preset gets it.
+        [[2], { slicer_filament: 'GFL99', slicer_filament_name: expect.anything() }],
+      ]);
+      expect(vi.mocked(api.setThreedfpSpoolLink).mock.calls).toEqual([
+        ['inventory', 1, 101], ['inventory', 2, 101], ['inventory', 3, 101],
+      ]);
+      expect(api.updateSpool).toHaveBeenCalledTimes(1);
+    });
+
+    it('sends no preset when every ticked spool has one', async () => {
+      const onClose = renderForm();
+      await lookUp('101');
+      fireEvent.click(await screen.findByRole('checkbox', { name: /#3/ }));
+      save();
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(api.bulkUpdateSpools).toHaveBeenCalledTimes(1);
+    });
+
+    it('ticks nothing by default, and then sends nothing', async () => {
+      const onClose = renderForm();
+      await lookUp('101');
+      expect(await screen.findByRole('checkbox', { name: /#2/ })).not.toBeChecked();
+      expect(screen.getByRole('checkbox', { name: /#3/ })).not.toBeChecked();
+      save();
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(api.bulkUpdateSpools).not.toHaveBeenCalled();
+      expect(vi.mocked(api.setThreedfpSpoolLink).mock.calls).toEqual([['inventory', 1, 101]]);
+    });
+
+    it('names a spool whose link failed, still links the others, and can be retried', async () => {
+      vi.mocked(api.setThreedfpSpoolLink).mockImplementation(async (_inventory, id) => {
+        if (id === 2) throw new Error('boom');
+        return { filament_id: 101 };
+      });
+      const onClose = renderForm();
+      await lookUp('101');
+      fireEvent.click(await screen.findByRole('checkbox', { name: /#2/ }));
+      fireEvent.click(screen.getByRole('checkbox', { name: /#3/ }));
+      // Once updated they no longer match the spool as it was opened.
+      const updated = { brand: 'Bambu Lab', subtype: 'Matte', color_name: 'Jade White' };
+      vi.mocked(api.getSpools).mockResolvedValue([existingSpool, { ...twin, ...updated }, { ...twinWithPreset, ...updated }]);
+      save();
+      await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith(expect.stringMatching(/not saved for #2\./), 'error'));
+      expect(api.setThreedfpSpoolLink).toHaveBeenCalledWith('inventory', 3, 101);
+      expect(onClose).not.toHaveBeenCalled();
+
+      vi.mocked(api.setThreedfpSpoolLink).mockClear();
+      vi.mocked(api.setThreedfpSpoolLink).mockResolvedValue({ filament_id: 101 });
+      await waitFor(() => expect(screen.getByRole('button', { name: /save/i })).toBeEnabled());
+      save();
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(api.setThreedfpSpoolLink).toHaveBeenCalledWith('inventory', 2, 101);
+    });
+
+    it('keeps the form open when the update failed', async () => {
+      vi.mocked(api.bulkUpdateSpools).mockRejectedValueOnce(new Error('boom'));
+      const onClose = renderForm();
+      await lookUp('101');
+      fireEvent.click(await screen.findByRole('checkbox', { name: /#2/ }));
+      save();
+      await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith(expect.stringMatching(/not every matching spool/), 'error'));
+      expect(onClose).not.toHaveBeenCalled();
+      expect(api.setThreedfpSpoolLink).not.toHaveBeenCalledWith('inventory', 2, 101);
+    });
+
+    it('offers no list in Spoolman mode', async () => {
+      renderForm(true);
+      await lookUp('101');
+      await screen.findByText('Bambu Lab PLA Matte Jade White');
+      await waitFor(() => expect(api.getSpools).toHaveBeenCalled());
+      expect(screen.queryByText('Also apply to matching spools')).toBeNull();
+    });
   });
 });

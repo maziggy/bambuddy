@@ -6459,6 +6459,10 @@ export default {
       outOfStock: "품절",
       connectHint: "바코드로 스풀을 조회하려면 설정 > 필라멘트에서 3D Filament Profiles를 연결하세요.",
       linkSaveFailed: "스풀은 저장되었지만 3D Filament Profiles 연결은 저장되지 않았습니다.",
+      alsoApply: "일치하는 스풀에도 적용",
+      alsoApplyHint: "브랜드, 재질, 하위 유형, 색상, 연결을 복사하고, 프리셋은 없는 스풀에만 복사합니다. 무게, 메모, 카테고리, 위치는 그대로 유지됩니다.",
+      alsoApplyFailed: "이 스풀은 저장되었지만 일치하는 스풀 중 일부가 업데이트되지 않았습니다. 다시 저장하면 재시도합니다.",
+      alsoApplyLinkFailed: "일치하는 스풀은 업데이트되었지만 {{spools}}의 3D Filament Profiles 연결은 저장되지 않았습니다. 다시 저장하면 재시도합니다.",
       errors: {
         disconnected: "3D Filament Profiles가 더 이상 연결을 허용하지 않습니다. 설정에서 다시 연결하세요.",
         noAccess: "사용 중인 3D Filament Profiles 요금제에 포함되어 있지 않습니다.",

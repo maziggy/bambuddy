@@ -6702,6 +6702,10 @@ export default {
       outOfStock: "agotado",
       connectHint: "Conecta 3D Filament Profiles en Ajustes > Filamento para buscar bobinas por código de barras.",
       linkSaveFailed: "La bobina se guardó, pero su vínculo con 3D Filament Profiles no.",
+      alsoApply: "Aplicar también a las bobinas coincidentes",
+      alsoApplyHint: "Copia la marca, el material, el subtipo, el color y el vínculo, y el perfil si la bobina no tiene ninguno. El peso, la nota, la categoría y la ubicación no cambian.",
+      alsoApplyFailed: "Esta bobina se guardó, pero no se actualizaron todas las coincidentes. Guarda de nuevo para reintentarlo.",
+      alsoApplyLinkFailed: "Las bobinas coincidentes se actualizaron, pero el vínculo con 3D Filament Profiles no se guardó para {{spools}}. Guarda de nuevo para reintentarlo.",
       errors: {
         disconnected: "3D Filament Profiles ya no acepta la conexión. Vuelve a conectar en Ajustes.",
         noAccess: "Tu plan de 3D Filament Profiles no incluye esto.",

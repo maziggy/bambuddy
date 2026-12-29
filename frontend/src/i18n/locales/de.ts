@@ -6695,6 +6695,10 @@ export default {
       outOfStock: "nicht auf Lager",
       connectHint: "Verbinden Sie 3D Filament Profiles unter Einstellungen > Filament, um Spulen per Barcode zu suchen.",
       linkSaveFailed: "Die Spule wurde gespeichert, ihre Verknüpfung mit 3D Filament Profiles aber nicht.",
+      alsoApply: "Auch auf passende Spulen anwenden",
+      alsoApplyHint: "Übernimmt Marke, Material, Untertyp, Farbe und Verknüpfung sowie das Profil, wenn eine Spule keines hat. Gewicht, Notiz, Kategorie und Standort bleiben unverändert.",
+      alsoApplyFailed: "Diese Spule wurde gespeichert, aber nicht alle passenden Spulen wurden aktualisiert. Zum Wiederholen erneut speichern.",
+      alsoApplyLinkFailed: "Die passenden Spulen wurden aktualisiert, aber die Verknüpfung mit 3D Filament Profiles wurde für {{spools}} nicht gespeichert. Zum Wiederholen erneut speichern.",
       errors: {
         disconnected: "3D Filament Profiles akzeptiert die Verbindung nicht mehr. Bitte in den Einstellungen neu verbinden.",
         noAccess: "Ihr 3D-Filament-Profiles-Tarif enthält das nicht.",

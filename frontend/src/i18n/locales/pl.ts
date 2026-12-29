@@ -6748,6 +6748,10 @@ export default {
       outOfStock: "niedostępny",
       connectHint: "Połącz 3D Filament Profiles w Ustawienia > Filament, aby wyszukiwać szpule po kodzie kreskowym.",
       linkSaveFailed: "Szpula została zapisana, ale jej powiązanie z 3D Filament Profiles nie.",
+      alsoApply: "Zastosuj też do pasujących szpul",
+      alsoApplyHint: "Kopiuje markę, materiał, podtyp, kolor i powiązanie, a profil tylko tam, gdzie go brakuje. Waga, notatka, kategoria i lokalizacja pozostają bez zmian.",
+      alsoApplyFailed: "Ta szpula została zapisana, ale nie wszystkie pasujące szpule zaktualizowano. Zapisz ponownie, aby spróbować jeszcze raz.",
+      alsoApplyLinkFailed: "Pasujące szpule zaktualizowano, ale powiązania z 3D Filament Profiles nie zapisano dla {{spools}}. Zapisz ponownie, aby spróbować jeszcze raz.",
       errors: {
         disconnected: "3D Filament Profiles nie akceptuje już połączenia. Połącz ponownie w Ustawieniach.",
         noAccess: "Twój plan 3D Filament Profiles tego nie obejmuje.",

@@ -6749,6 +6749,10 @@ export default {
       outOfStock: "není skladem",
       connectHint: "Pro vyhledávání cívek podle čárového kódu připojte 3D Filament Profiles v Nastavení > Filament.",
       linkSaveFailed: "Cívka byla uložena, ale její propojení s 3D Filament Profiles ne.",
+      alsoApply: "Použít také na odpovídající cívky",
+      alsoApplyHint: "Zkopíruje značku, materiál, podtyp, barvu a propojení, a předvolbu tam, kde chybí. Hmotnost, poznámka, kategorie a umístění zůstanou beze změny.",
+      alsoApplyFailed: "Tato cívka byla uložena, ale ne všechny odpovídající cívky byly aktualizovány. Zkuste to znovu uložením.",
+      alsoApplyLinkFailed: "Odpovídající cívky byly aktualizovány, ale propojení s 3D Filament Profiles se neuložilo pro {{spools}}. Zkuste to znovu uložením.",
       errors: {
         disconnected: "3D Filament Profiles již nepřijímá připojení. Připojte se znovu v Nastavení.",
         noAccess: "Váš tarif 3D Filament Profiles toto nezahrnuje.",

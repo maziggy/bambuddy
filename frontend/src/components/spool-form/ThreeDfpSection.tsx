@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ExternalLink, Loader2, Search, ShoppingCart, Unlink } from 'lucide-react';
 
 import { api, ApiError } from '../../api/client';
-import type { ThreeDfpFilament, ThreeDfpStore } from '../../api/client';
+import type { InventorySpool, ThreeDfpFilament, ThreeDfpStore } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
 
 /** The filament's page on 3DFP, for a spool linked by someone else whose own
@@ -17,6 +17,10 @@ interface ThreeDfpSectionProps {
   /** A filament was picked: fill the form from it and link the spool. */
   onApply: (filament: ThreeDfpFilament) => void;
   onUnlink: () => void;
+  /** Other spools of the same product, offered the same details and link. */
+  matching: InventorySpool[];
+  selectedMatching: number[];
+  onSelectMatching: (ids: number[]) => void;
 }
 
 function describe(f: ThreeDfpFilament): string {
@@ -34,7 +38,14 @@ function Swatch({ rgb }: { rgb: string | null }) {
  * viewer's own connected account; a viewer without one still sees which
  * filament the spool is linked to.
  */
-export function ThreeDfpSection({ filamentId, onApply, onUnlink }: ThreeDfpSectionProps) {
+export function ThreeDfpSection({
+  filamentId,
+  onApply,
+  onUnlink,
+  matching,
+  selectedMatching,
+  onSelectMatching,
+}: ThreeDfpSectionProps) {
   const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const { hasPermission } = useAuth();
@@ -201,6 +212,28 @@ export function ThreeDfpSection({ filamentId, onApply, onUnlink }: ThreeDfpSecti
             <ExternalLink className="w-3 h-3" />
           </a>
         </div>
+      )}
+
+      {filamentId !== null && matching.length > 0 && (
+        <fieldset className="space-y-1">
+          <legend className="text-sm text-white">{t('inventory.threedfp.alsoApply')}</legend>
+          <p className="text-xs text-bambu-gray">{t('inventory.threedfp.alsoApplyHint')}</p>
+          {matching.map((s) => (
+            <label key={s.id} className="flex items-center gap-2 text-sm text-white cursor-pointer">
+              <input
+                type="checkbox"
+                checked={selectedMatching.includes(s.id)}
+                onChange={(e) =>
+                  onSelectMatching(
+                    e.target.checked ? [...selectedMatching, s.id] : selectedMatching.filter((id) => id !== s.id),
+                  )
+                }
+              />
+              <span>#{s.id}</span>
+              <span className="text-xs text-bambu-gray truncate">{[s.category, s.note].filter(Boolean).join(' · ')}</span>
+            </label>
+          ))}
+        </fieldset>
       )}
 
       {canLookup && !connected && (

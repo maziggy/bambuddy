@@ -6695,6 +6695,10 @@ export default {
       outOfStock: "在庫切れ",
       connectHint: "バーコードでスプールを検索するには、設定 > フィラメントで 3D Filament Profiles を接続してください。",
       linkSaveFailed: "スプールは保存されましたが、3D Filament Profiles へのリンクは保存されませんでした。",
+      alsoApply: "一致するスプールにも適用",
+      alsoApplyHint: "ブランド、素材、サブタイプ、色、リンクをコピーします。プリセットは未設定のスプールにのみコピーします。重量、メモ、カテゴリ、保管場所は変わりません。",
+      alsoApplyFailed: "このスプールは保存されましたが、一致するスプールの一部は更新されませんでした。もう一度保存すると再試行します。",
+      alsoApplyLinkFailed: "一致するスプールは更新されましたが、{{spools}} の 3D Filament Profiles リンクは保存されませんでした。もう一度保存すると再試行します。",
       errors: {
         disconnected: "3D Filament Profiles がこの接続を受け付けなくなりました。設定で再接続してください。",
         noAccess: "ご利用の 3D Filament Profiles プランには含まれていません。",

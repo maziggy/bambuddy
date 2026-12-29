@@ -26,6 +26,7 @@ import { AdditionalSection } from './spool-form/AdditionalSection';
 import { SupplierSection, type SupplierLinkDraft } from './spool-form/SupplierSection';
 import { SpoolmanFilamentPicker } from './spool-form/SpoolmanFilamentPicker';
 import { ThreeDfpSection } from './spool-form/ThreeDfpSection';
+import { matchingSpools } from './spool-form/threedfpMatch';
 import { PrinterProfilesSection } from './spool-form/PrinterProfilesSection';
 import { ProfileDefaultOption, type ProfileDefaultScope } from './spool-form/ProfileDefaultOption';
 import { normaliseFlow } from '../utils/nozzleFlow';
@@ -127,6 +128,8 @@ export function SpoolFormModal({
   // The saved spool's onSuccess can still be the closure of the render before
   // a lookup when Add is clicked right after it, so the save reads refs.
   const threedfpFilamentIdRef = useRef<number | null>(null);
+  // Other spools of the product the user ticked to get the same details and link.
+  const [threedfpAlsoApply, setThreedfpAlsoApply] = useState<number[]>([]);
   const [quickAdd, setQuickAdd] = useState(false);
   const [quantity, setQuantity] = useState(1);
   // Quantity is offered in quick-add mode and when copying a spool.
@@ -832,6 +835,7 @@ export function SpoolFormModal({
     setThreedfpFilamentId(null);
     threedfpFilamentIdRef.current = null;
     threedfpTouchedRef.current = false;
+    setThreedfpAlsoApply([]);
     if (!spool) return;
     let cancelled = false;
     api
@@ -1236,13 +1240,17 @@ export function SpoolFormModal({
       spoolmanMode
         ? api.updateSpoolmanInventorySpool(spool!.id, data as Parameters<typeof api.updateSpoolmanInventorySpool>[1])
         : api.updateSpool(spool!.id, data as Parameters<typeof api.updateSpool>[1]),
-    onSuccess: async () => {
+    onSuccess: async (_updated, data) => {
       if (spool?.id) {
         const ok = await savePrinterProfiles(spool.id);
         if (!ok) return;
         const suppliersOk = await saveSupplierLinks(spool.id, shouldSaveSupplierLinks());
         if (!suppliersOk) return;
         if (!(await saveThreedfpLink(spool.id))) return;
+        if (!(await applyToMatchingSpools(data))) {
+          await refreshSpoolQueries();
+          return;
+        }
       }
       await saveProfileDefault();
       await refreshSpoolQueries();
@@ -1427,6 +1435,52 @@ export function SpoolFormModal({
       showToast(t('inventory.threedfp.linkSaveFailed'), 'error');
       return false;
     }
+  };
+
+  // Built-in inventory only: in Spoolman the details live on a shared filament.
+  const threedfpMatching =
+    isEditing && !spoolmanMode && spool ? matchingSpools(spool, allSpools ?? [], threedfpAlsoApply) : [];
+
+  // Give the ticked spools this one's product details and 3DFP link. What belongs
+  // to a single spool (weights, note, category, location) is left out, and a
+  // preset is only filled in where a spool has none.
+  const applyToMatchingSpools = async (data: Record<string, unknown>): Promise<boolean> => {
+    const targets = threedfpMatching.filter((s) => threedfpAlsoApply.includes(s.id));
+    const filamentId = threedfpFilamentIdRef.current;
+    if (filamentId === null || targets.length === 0) return true;
+    const { material, brand, subtype, color_name, rgba, extra_colors, effect_type } = data;
+    try {
+      await api.bulkUpdateSpools(
+        targets.map((s) => s.id),
+        { material, brand, subtype, color_name, rgba, extra_colors, effect_type } as Partial<InventorySpool>,
+      );
+      const withoutPreset = targets.filter((s) => !s.slicer_filament).map((s) => s.id);
+      if (data.slicer_filament && withoutPreset.length > 0) {
+        await api.bulkUpdateSpools(withoutPreset, {
+          slicer_filament: data.slicer_filament,
+          slicer_filament_name: data.slicer_filament_name,
+        } as Partial<InventorySpool>);
+      }
+    } catch (err) {
+      console.error('SpoolFormModal.applyToMatchingSpools failed:', err);
+      showToast(t('inventory.threedfp.alsoApplyFailed'), 'error');
+      return false;
+    }
+    const failed: number[] = [];
+    for (const s of targets) {
+      try {
+        await api.setThreedfpSpoolLink('inventory', s.id, filamentId);
+      } catch (err) {
+        console.error(`SpoolFormModal.applyToMatchingSpools: link of spool ${s.id} failed:`, err);
+        failed.push(s.id);
+      }
+    }
+    if (failed.length === 0) return true;
+    showToast(
+      t('inventory.threedfp.alsoApplyLinkFailed', { spools: failed.map((id) => `#${id}`).join(', ') }),
+      'error',
+    );
+    return false;
   };
 
   // Save everything the Printers tab holds: one K profile per hotend and the
@@ -1814,6 +1868,9 @@ export function SpoolFormModal({
                 filamentId={threedfpFilamentId}
                 onApply={applyThreedfp}
                 onUnlink={() => linkThreedfp(null)}
+                matching={threedfpMatching}
+                selectedMatching={threedfpAlsoApply}
+                onSelectMatching={setThreedfpAlsoApply}
               />
 
               {/* Filament Info Section */}

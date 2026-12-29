@@ -466,12 +466,6 @@ export function QueueTimelineView({
         )}
       </div>
 
-      {/* A valid forecast may have no events matching the filters. */}
-      {events.length > 0 && visibleEvents.length === 0 && (
-        <div className="mb-4 p-3 rounded-lg border border-bambu-dark-tertiary bg-bambu-dark/40 text-xs text-bambu-gray">
-          {t('queue.timeline.noMatchingJobs')}
-        </div>
-      )}
       {/* Empty-state notice when the fleet is idle and no queued item is
           committed or conditional (no scheduled_time, active print or
           plate-clearance forecast to chain off).
@@ -486,7 +480,11 @@ export function QueueTimelineView({
       {lanes.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-16 text-bambu-gray">
           <Layers className="w-12 h-12 mb-3 opacity-30" />
-          <p className="text-sm">{t('queue.timeline.noData')}</p>
+          <p className="text-sm">
+            {events.length > 0 && visibleEvents.length === 0
+              ? t('queue.timeline.noMatchingJobs')
+              : t('queue.timeline.noData')}
+          </p>
         </div>
       ) : (
         <div className="bg-bambu-dark-secondary rounded-xl border border-bambu-dark-tertiary overflow-hidden">
@@ -624,6 +622,15 @@ export function QueueTimelineView({
                 </div>
               );
             })}
+
+            {/* A valid forecast with no matching jobs keeps its lanes in
+                place while the filter changes. Center the notice in the
+                time track, outside the printer-label column. */}
+            {events.length > 0 && visibleEvents.length === 0 && (
+              <div role="status" className="absolute inset-y-0 left-32 right-0 sm:left-40 z-30 flex items-center justify-center px-3 text-center text-sm text-bambu-gray pointer-events-none">
+                {t('queue.timeline.noMatchingJobs')}
+              </div>
+            )}
 
             {/* NOW line — drawn on top of all lanes. Use the same
                 label-column offset (w-32 sm:w-40) as the lanes so the line

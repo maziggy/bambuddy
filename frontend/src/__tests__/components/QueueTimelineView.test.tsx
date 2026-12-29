@@ -115,6 +115,35 @@ describe('QueueTimelineView job ordering', () => {
   });
 });
 
+describe('QueueTimelineView filter empty state (#4120)', () => {
+  it('keeps the lanes in place and shows an overlay when no jobs match', () => {
+    const props = {
+      queueItems,
+      printers,
+      printerStatuses: { 1: { connected: true, progress: 50, remaining_time: 30, state: 'RUNNING' } },
+      sjfEnabled: false,
+      onItemClick: () => {},
+      t: (key: string) => key,
+    };
+    const { rerender } = render(<QueueTimelineView {...props} />);
+    const lane = screen.getByText('Workshop X1C');
+
+    rerender(<QueueTimelineView {...props} matchesFilter={() => false} />);
+    const notice = screen.getByRole('status');
+    expect(notice).toHaveTextContent('queue.timeline.noMatchingJobs');
+    expect(notice).toHaveClass('absolute');
+    expect(notice.parentElement).toContainElement(lane);
+    expect(screen.getByText('Workshop X1C')).toBe(lane);
+    expect(barsLeftToRight()).toEqual([]);
+    expect(screen.queryByText('queue.timeline.nothingCommitted')).not.toBeInTheDocument();
+
+    rerender(<QueueTimelineView {...props} />);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(barsLeftToRight()).toEqual(['Running now', 'Long job', 'Short job', 'Medium job']);
+    expect(screen.getByText('Workshop X1C')).toBe(lane);
+  });
+});
+
 describe('QueueTimelineView and the scheduler waiting reasons (#3074)', () => {
   /** The scheduler now puts a reason on a pinned item too, and the commonest
    *  one by far -- "Busy: <printer>" -- describes the very chain this view

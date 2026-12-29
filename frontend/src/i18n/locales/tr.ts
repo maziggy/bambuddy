@@ -3658,6 +3658,7 @@ export default {
       customHoursLabel: 'Özel oturum süresi (saat)',
       hoursSuffix: 'saat',
       warning: 'Daha uzun oturumlar otomatik oturum kapatma korumasını azaltır. Yalnızca güvenilir tek kullanıcılı dağıtımlar için önerilir.',
+      appliesNextSignIn: 'Bir sonraki oturum açışınızdan itibaren geçerlidir. Şimdi kullanmak için oturumu kapatıp yeniden açın.',
     },
 
     // OIDC sağlayıcı ayarları
@@ -4050,7 +4051,7 @@ export default {
     passwordPlaceholder: 'Parolanızı girin',
     signIn: 'Giriş yap',
     signingIn: 'Giriş yapılıyor...',
-    rememberMe: 'Beni Hatırla',
+    rememberMe: 'Bu cihazda oturumum açık kalsın',
     forgotPassword: 'Parolanızı mı unuttunuz?',
     autologinFailed: 'Otomatik SSO girişi başarısız oldu. Devam etmek için aşağıdan bir sağlayıcı seçin.',
     localDisabledNotice: 'Yerel oturum açma devre dışı. Aşağıdaki SSO sağlayıcılarından birini kullanın.',
@@ -5746,6 +5747,7 @@ export default {
       label: "Nozul akışı",
       standard: "Standart",
       highFlow: "Yüksek akış",
+      e3dHighFlow: "E3D Yüksek akış",
       left: "Sol",
       right: "Sağ",
       fromPrinter: "{{name}} üzerinde takılı olduğu gibi",
@@ -5931,6 +5933,8 @@ export default {
     maxSpools: 'Maks. makara',
     maxSpoolsPlaceholder: 'Sınır yok',
     maxSpoolsHint: 'İsteğe bağlı. Buraya kaç makara sığar; depolama özeti boş yerleri gösterir.',
+    parent: 'İçinde',
+    parentNone: 'Başka bir konumun içinde değil',
     maxSpoolsInvalid: 'Maks. makara 1 ile 1000 arasında bir tam sayı olmalıdır',
     slotsFree: '{{free}} boş',
     slotsFull: 'dolu',

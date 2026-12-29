@@ -3596,6 +3596,7 @@ export default {
       customHoursLabel: 'Duração personalizada da sessão em horas',
       hoursSuffix: 'horas',
       warning: 'Sessões mais longas reduzem a proteção de logout automático. Recomendado apenas para implantações de usuário único confiáveis.',
+      appliesNextSignIn: 'Vale a partir do seu próximo login. Saia e entre novamente para usar agora.',
     },
 
     // OIDC provider settings
@@ -4034,7 +4035,7 @@ export default {
     passwordPlaceholder: 'Digite sua senha',
     signIn: 'Entrar',
     signingIn: 'Entrando...',
-    rememberMe: 'Lembrar de mim',
+    rememberMe: 'Manter conectado neste dispositivo',
     forgotPassword: 'Esqueceu sua senha?',
     autologinFailed: 'O login SSO automático falhou. Escolha um provedor abaixo para continuar.',
     localDisabledNotice: 'O login local está desativado. Use um dos provedores SSO abaixo.',
@@ -5744,6 +5745,7 @@ export default {
       label: "Fluxo do bico",
       standard: "Padrão",
       highFlow: "Alto fluxo",
+      e3dHighFlow: "E3D Alto fluxo",
       left: "Esquerdo",
       right: "Direito",
       fromPrinter: "Como instalado em {{name}}",
@@ -5929,6 +5931,8 @@ export default {
     maxSpools: 'Máx. de carretéis',
     maxSpoolsPlaceholder: 'Sem limite',
     maxSpoolsHint: 'Opcional. Quantos carretéis cabem aqui; a visão geral do armazenamento mostra os espaços livres.',
+    parent: 'Dentro de',
+    parentNone: 'Não está dentro de outro local',
     maxSpoolsInvalid: 'Máx. de carretéis deve ser um número inteiro de 1 a 1000',
     slotsFree: '{{free}} livres',
     slotsFull: 'cheio',

@@ -3676,6 +3676,7 @@ export default {
       customHoursLabel: 'Aangepaste sessieduur in uren',
       hoursSuffix: 'uren',
       warning: 'Langere sessies verminderen de bescherming door automatisch uitloggen. Alleen aanbevolen voor vertrouwde installaties met één gebruiker.',
+      appliesNextSignIn: 'Geldt vanaf je volgende aanmelding. Meld je af en weer aan om het nu te gebruiken.',
     },
 
     // OIDC provider settings
@@ -4077,7 +4078,7 @@ export default {
     passwordPlaceholder: 'Voer je wachtwoord in',
     signIn: 'Inloggen',
     signingIn: 'Inloggen...',
-    rememberMe: 'Onthoud mij',
+    rememberMe: 'Aangemeld blijven op dit apparaat',
     forgotPassword: 'Wachtwoord vergeten?',
     autologinFailed: 'Automatisch inloggen via SSO is mislukt. Kies hieronder een provider om door te gaan.',
     localDisabledNotice: 'Lokaal inloggen is uitgeschakeld. Gebruik een van de onderstaande SSO-providers.',
@@ -5792,6 +5793,7 @@ export default {
       label: "Mondstukdoorstroming",
       standard: "Standaard",
       highFlow: "Hoge doorstroming",
+      e3dHighFlow: "E3D Hoge doorstroming",
       left: "Links",
       right: "Rechts",
       fromPrinter: "Zoals gemonteerd in {{name}}",
@@ -5977,6 +5979,8 @@ export default {
     maxSpools: 'Max. spoelen',
     maxSpoolsPlaceholder: 'Geen limiet',
     maxSpoolsHint: 'Optioneel. Hoeveel spoelen hier passen; het opslagoverzicht toont vrije plekken.',
+    parent: 'Binnen',
+    parentNone: 'Niet binnen een andere locatie',
     maxSpoolsInvalid: 'Max. spoelen moet een geheel getal van 1 tot 1000 zijn',
     slotsFree: '{{free}} vrij',
     slotsFull: 'vol',

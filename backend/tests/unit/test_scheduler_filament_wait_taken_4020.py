@@ -32,7 +32,7 @@ from backend.tests.unit.test_scheduler_loaded_filament_first_3587 import (
 
 PLA = TodoFilament("PLA", "")
 BROWN = todo_filament_from_requirement(_BROWN[0])
-SHORT = "(needs more filament)"
+SHORT = _DEFICIT_TEXT
 
 
 def _todo(scheduler):
@@ -65,7 +65,7 @@ class TestModelJobOnAPrinterThatCannotTakeIt:
 
         assert _dispatched(result) == []
         reason = (await _get(ctx, item_id)).waiting_reason
-        assert f"X1C-3 {SHORT}" in reason
+        assert f"X1C-3: {SHORT}" in reason
         assert words in reason
         assert FilamentHold(item_id, 3, "X1C", (PLA,)) in scheduler.filament_holds_snapshot()[item_id]
 

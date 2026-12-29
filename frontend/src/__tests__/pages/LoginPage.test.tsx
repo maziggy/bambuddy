@@ -352,10 +352,10 @@ describe('LoginPage', () => {
       render(<LoginPage />);
 
       await waitFor(() => {
-        expect(screen.getByLabelText(/Remember Me/i)).toBeInTheDocument();
+        expect(screen.getByLabelText(/Keep me signed in on this device/i)).toBeInTheDocument();
       });
 
-      expect(screen.getByRole('checkbox', { name: /Remember Me/i })).not.toBeChecked();
+      expect(screen.getByRole('checkbox', { name: /Keep me signed in on this device/i })).not.toBeChecked();
     });
 
     it('does not persist token to localStorage when unchecked (default)', async () => {
@@ -385,7 +385,7 @@ describe('LoginPage', () => {
         expect(screen.getByLabelText(/Username/i)).toBeInTheDocument();
       });
 
-      await user.click(screen.getByRole('checkbox', { name: /Remember Me/i }));
+      await user.click(screen.getByRole('checkbox', { name: /Keep me signed in on this device/i }));
       await user.type(screen.getByLabelText(/Username/i), 'testuser');
       await user.type(screen.getByLabelText(/^Password$/i), 'testpassword');
       await user.click(screen.getByRole('button', { name: /Sign in/i }));
@@ -421,7 +421,7 @@ describe('LoginPage', () => {
       });
 
       // Check Remember Me before submitting credentials
-      await user.click(screen.getByRole('checkbox', { name: /Remember Me/i }));
+      await user.click(screen.getByRole('checkbox', { name: /Keep me signed in on this device/i }));
       await user.type(screen.getByLabelText(/Username/i), 'testuser');
       await user.type(screen.getByLabelText(/^Password$/i), 'testpassword');
       await user.click(screen.getByRole('button', { name: /Sign in/i }));
@@ -466,7 +466,7 @@ describe('LoginPage', () => {
         expect(screen.getByRole('heading', { name: /Two-Factor Authentication/i })).toBeInTheDocument();
       });
 
-      expect(screen.queryByLabelText(/Remember Me/i)).not.toBeInTheDocument();
+      expect(screen.queryByLabelText(/Keep me signed in on this device/i)).not.toBeInTheDocument();
     });
   });
 
@@ -627,9 +627,9 @@ describe('LoginPage', () => {
 
       // Tick "Remember Me"
       await waitFor(() => {
-        expect(screen.getByRole('checkbox', { name: /Remember Me/i })).toBeInTheDocument();
+        expect(screen.getByRole('checkbox', { name: /Keep me signed in on this device/i })).toBeInTheDocument();
       });
-      await user.click(screen.getByRole('checkbox', { name: /Remember Me/i }));
+      await user.click(screen.getByRole('checkbox', { name: /Keep me signed in on this device/i }));
 
       // Wait for OIDC provider button to appear
       await waitFor(() => {
@@ -713,7 +713,7 @@ describe('LoginPage', () => {
       expect(screen.queryByText(/or continue with/i)).not.toBeInTheDocument();
 
       // Remember Me checkbox MUST be rendered and unchecked by default
-      const rememberCheckbox = screen.getByRole('checkbox', { name: /Remember Me/i });
+      const rememberCheckbox = screen.getByRole('checkbox', { name: /Keep me signed in on this device/i });
       expect(rememberCheckbox).toBeInTheDocument();
       expect(rememberCheckbox).not.toBeChecked();
     });
@@ -726,7 +726,7 @@ describe('LoginPage', () => {
         expect(screen.getByRole('button', { name: /Authentik/i })).toBeInTheDocument();
       });
 
-      const rememberCheckbox = screen.getByRole('checkbox', { name: /Remember Me/i });
+      const rememberCheckbox = screen.getByRole('checkbox', { name: /Keep me signed in on this device/i });
       await user.click(rememberCheckbox);
       expect(rememberCheckbox).toBeChecked();
 

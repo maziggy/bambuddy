@@ -357,7 +357,7 @@ export function SpoolFormModal({
       api.getLocalPresets().then(r => setLocalPresets(r.filament)).catch(console.error);
       api.getBuiltinFilaments().then(setBuiltinFilaments).catch(console.error);
       api.getLocations().then((locs) => {
-        setStorageLocations(locs.map((l) => ({ id: l.id, name: l.name, max_spools: l.max_spools, spool_count: l.spool_count })));
+        setStorageLocations(locs.map((l) => ({ id: l.id, name: l.name, path: l.path, max_spools: l.max_spools, spool_count: l.spool_count })));
         setLocationsLoaded(true);
       }).catch(console.error);
 
@@ -1891,10 +1891,13 @@ export function SpoolFormModal({
                       const option: SpoolFormLocation = {
                         id: created.id,
                         name: created.name,
+                        path: created.path,
                         max_spools: created.max_spools,
                         spool_count: created.spool_count,
                       };
-                      setStorageLocations((prev) => [...prev, option].sort((a, b) => a.name.localeCompare(b.name)));
+                      setStorageLocations((prev) =>
+                        [...prev, option].sort((a, b) => (a.path || a.name).localeCompare(b.path || b.name)),
+                      );
                       await invalidateInventoryLocations(queryClient);
                       return option;
                     } catch (e) {

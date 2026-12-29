@@ -51,9 +51,8 @@ export interface SlotPickerOption {
   hex?: string | null;
   /** Marks the row whose colour is exactly the one the slice asked for. */
   exactMatch?: boolean;
-  /** React key, when `value` is not unique. Model-mode pools filaments across
-   *  every printer of a model, so two spools of the same type and colour
-   *  collapse to one `TYPE|COLOR` value while still being two rows. */
+  /** React key, when it should not be `value`: model-mode pools filaments across
+   *  every printer of a model, and keys its rows by sub-brand too. */
   key?: string;
   /** Shown but not selectable, e.g. a filament the user's group may not use (#3522). */
   disabled?: boolean;

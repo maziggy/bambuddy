@@ -48,6 +48,7 @@ import {
   type LocationSensorAlertColor,
 } from '../utils/locationSensorDefaults';
 import { useUiSettings } from '../hooks/useUiSettings';
+import { locationBranchIds } from '../utils/locationLabels';
 
 type ArchiveFilter = 'active' | 'archived';
 type UsageFilter = 'all' | 'used' | 'new' | 'lowstock';
@@ -1501,8 +1502,10 @@ function InventoryPage({
       } else {
         const locId = Number(storageLocationFilter);
         const locName = storageLocations.find((l) => l.id === locId)?.name?.trim().toLowerCase();
+        // A location takes in the ones inside it: a rack shows its shelves' spools (#4164).
+        const branch = locationBranchIds(storageLocations, locId);
         filtered = filtered.filter((s) => {
-          if (s.location_id != null) return s.location_id === locId;
+          if (s.location_id != null) return branch.has(s.location_id);
           if (locName) return (s.storage_location || '').trim().toLowerCase() === locName;
           return false;
         });
@@ -2323,7 +2326,7 @@ function InventoryPage({
           >
             <option value="">{t('inventory.storageLocation')}</option>
             {storageLocations.map((loc) => (
-              <option key={loc.id} value={String(loc.id)}>{loc.name}</option>
+              <option key={loc.id} value={String(loc.id)}>{loc.path || loc.name}</option>
             ))}
             {hasUnsetStorageLocation && (
               <option value="__none__">{t('inventory.storageLocationNone')}</option>
@@ -2831,7 +2834,7 @@ function InventoryPage({
         isOpen={bulkEditOpen}
         selectedCount={selectedIds.size}
         isPending={bulkUpdateMutation.isPending}
-        availableLocations={storageLocations.map((l) => ({ id: l.id, name: l.name }))}
+        availableLocations={storageLocations.map((l) => ({ id: l.id, name: l.path || l.name }))}
         availableMaterials={dedupeAndSort((spools ?? []).map((s) => s.material))}
         availableSubtypes={dedupeAndSort((spools ?? []).map((s) => s.subtype))}
         availableBrands={dedupeAndSort((spools ?? []).map((s) => s.brand))}

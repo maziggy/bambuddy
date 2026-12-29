@@ -225,20 +225,19 @@ export function QueueTimelineView({
       if (!hasActive && !plateJob && !jobs[0]?.scheduledMs) continue;
 
       for (let i = 0; i < jobs.length; i++) {
-        if (plateJob) {
-          // The scheduler skips jobs scheduled in the future, even if they
-          // precede a ready job in queue/SJF order. If nothing is ready, wait
-          // for the earliest scheduled job; keep queue order for ties.
-          let next = i;
-          for (let j = i; j < jobs.length; j++) {
-            if (jobs[j].scheduledMs <= chainEnd) {
-              next = j;
-              break;
-            }
-            if (jobs[j].scheduledMs < jobs[next].scheduledMs) next = j;
+        // The scheduler skips jobs scheduled in the future, even if they
+        // precede a ready job in queue/SJF order, on every printer (#4173): a
+        // ready job goes first. If nothing is ready, wait for the earliest
+        // scheduled job; keep queue order for ties.
+        let next = i;
+        for (let j = i; j < jobs.length; j++) {
+          if (jobs[j].scheduledMs <= chainEnd) {
+            next = j;
+            break;
           }
-          if (next !== i) jobs.splice(i, 0, ...jobs.splice(next, 1));
+          if (jobs[j].scheduledMs < jobs[next].scheduledMs) next = j;
         }
+        if (next !== i) jobs.splice(i, 0, ...jobs.splice(next, 1));
         const { item, scheduledMs } = jobs[i];
         chainEnd = Math.max(chainEnd, scheduledMs);
         const duration = (item.print_time_seconds || 3600) * 1000;

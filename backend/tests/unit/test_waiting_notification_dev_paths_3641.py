@@ -79,7 +79,10 @@ async def test_a_model_job_names_the_short_spool_of_a_busy_printer(ctx):
 
     result.waiting.assert_awaited_once()
     kwargs = result.waiting.await_args.kwargs
-    assert kwargs["waiting_reason"] == "Waiting for filament: X1C-1 (needs more filament) | Busy: X1C-1, X1C-2, X1C-3"
+    assert (
+        kwargs["waiting_reason"]
+        == "Waiting for filament: X1C-1: PLA in A1 (40 g left, needs 120 g) | Busy: X1C-1, X1C-2, X1C-3"
+    )
     assert kwargs["filaments"] == [NotificationFilament(type="PLA", color_hex="B39DDBFF", slot="A1")]
 
 
@@ -153,7 +156,7 @@ async def test_a_model_job_names_the_short_spool_of_a_printer_that_cannot_take_i
     result.waiting.assert_awaited_once()
     kwargs = result.waiting.await_args.kwargs
     assert kwargs["waiting_reason"] == (
-        f"Waiting for filament: X1C-3 (needs more filament) | {words} | Busy: X1C-1, X1C-2"
+        f"Waiting for filament: X1C-3: PLA in A1 (40 g left, needs 120 g) | {words} | Busy: X1C-1, X1C-2"
     )
     assert kwargs["filaments"] == [NotificationFilament(type="PLA", color_hex="B39DDBFF", slot="A1")]
 
@@ -199,7 +202,7 @@ async def test_a_model_job_that_lost_its_filament_after_the_printer_was_taken_ca
     assert (await _get(ctx, item_id)).printer_id is None
     result.waiting.assert_awaited_once()
     kwargs = result.waiting.await_args.kwargs
-    assert kwargs["waiting_reason"] == f"Waiting for filament: {_BROWN_TEXT}, {_DEFICIT_TEXT}"
+    assert kwargs["waiting_reason"] == f"Waiting for filament: X1C-1: {_BROWN_TEXT}, {_DEFICIT_TEXT}"
     assert kwargs["filaments"] == [BROWN, SHORT_SLOT]
 
 

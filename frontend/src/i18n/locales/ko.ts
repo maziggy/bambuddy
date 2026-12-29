@@ -5541,6 +5541,7 @@ export default {
       label: "노즐 유량",
       standard: "표준",
       highFlow: "고유량",
+      e3dHighFlow: "E3D 고유량",
       left: "왼쪽",
       right: "오른쪽",
       fromPrinter: "{{name}}에 장착된 노즐",

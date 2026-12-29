@@ -5824,6 +5824,7 @@ errors: {
       label: "Munstyckets flöde",
       standard: "Standard",
       highFlow: "Högflöde",
+      e3dHighFlow: "E3D Högflöde",
       left: "Vänster",
       right: "Höger",
       fromPrinter: "Som monterat i {{name}}",

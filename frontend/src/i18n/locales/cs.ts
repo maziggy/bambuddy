@@ -5800,6 +5800,7 @@ export default {
       label: "Průtok trysky",
       standard: "Standardní",
       highFlow: "Vysoký průtok",
+      e3dHighFlow: "E3D Vysoký průtok",
       left: "Levá",
       right: "Pravá",
       fromPrinter: "Jak je osazeno na {{name}}",

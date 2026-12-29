@@ -5547,6 +5547,7 @@ export default {
       label: "Расход сопла",
       standard: "Стандартное",
       highFlow: "Высокий расход",
+      e3dHighFlow: "E3D Высокий расход",
       left: "Левое",
       right: "Правое",
       fromPrinter: "Как установлено на {{name}}",

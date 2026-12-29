@@ -5745,6 +5745,7 @@ export default {
       label: "Débit de la buse",
       standard: "Standard",
       highFlow: "Haut débit",
+      e3dHighFlow: "E3D Haut débit",
       left: "Gauche",
       right: "Droite",
       fromPrinter: "Comme montée sur {{name}}",

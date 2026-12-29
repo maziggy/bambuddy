@@ -905,9 +905,16 @@ def _rack_slot_is_eligible(slot: dict, diameter: str, volume_type: str) -> bool:
 
     # Flow type: the printer reports a code ("HS", "HH01"), the slice reports a
     # name ("Standard", "High Flow"). Compared only when both are stated, so a
-    # printer that omits the code is not thereby ruled ineligible.
+    # printer that omits the code is not thereby ruled ineligible. E3D High
+    # Flow (HB) is a flow of its own, not Standard (#4152); the TPU nozzles
+    # are matched as before.
+    from backend.app.services.slot_nozzle import normalise_flow, volume_type_flow
+
     wanted = volume_type.strip().lower()
     if wanted and slot_type:
+        codes = (volume_type_flow(volume_type), normalise_flow(slot_type))
+        if None not in codes and "HB" in codes:
+            return codes[0] == codes[1]
         is_high_flow = slot_type.upper().startswith("HH")
         if wanted.startswith("high flow") != is_high_flow:
             return False

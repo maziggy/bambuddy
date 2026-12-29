@@ -5759,6 +5759,7 @@ export default {
       label: "Flujo de la boquilla",
       standard: "Estándar",
       highFlow: "Alto flujo",
+      e3dHighFlow: "E3D Alto flujo",
       left: "Izquierda",
       right: "Derecha",
       fromPrinter: "Como la montada en {{name}}",

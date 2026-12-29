@@ -5800,6 +5800,7 @@ export default {
       label: "Przepływ dyszy",
       standard: "Standardowa",
       highFlow: "Wysoki przepływ",
+      e3dHighFlow: "E3D Wysoki przepływ",
       left: "Lewa",
       right: "Prawa",
       fromPrinter: "Jak zamontowana w {{name}}",

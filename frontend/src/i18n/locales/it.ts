@@ -5744,6 +5744,7 @@ export default {
       label: "Flusso dell'ugello",
       standard: "Standard",
       highFlow: "Alto flusso",
+      e3dHighFlow: "E3D Alto flusso",
       left: "Sinistro",
       right: "Destro",
       fromPrinter: "Come montato su {{name}}",

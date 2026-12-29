@@ -15,6 +15,7 @@ import {
 import { http, HttpResponse } from 'msw';
 import { server } from '../mocks/server';
 import type { HMSError } from '../../api/client';
+import i18n from '../../i18n';
 
 // The backend resolves each fault's text from the catalogue generated out of
 // Bambu Studio and sends it as `description` (#2728); the fixtures carry it the
@@ -376,5 +377,47 @@ describe('HMSErrorModal', () => {
       fireEvent.keyDown(window, { key: 'Escape' });
       expect(onClose).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe('HMSErrorModal — fault texts in the page language (#4176)', () => {
+  const props = {
+    printerName: 'Test Printer',
+    onClose: vi.fn(),
+    printerId: 1,
+    hasPermission: vi.fn().mockReturnValue(true) as unknown as (permission: 'printers:control') => boolean,
+  };
+  const slotFault: HMSError = {
+    attr: 0x07012000,
+    code: '0x20001',
+    severity: 3,
+    full_code: '0701200000020001',
+    description: 'AMS B Slot 1 filament has run out. Please insert a new filament.',
+  };
+
+  afterEach(async () => {
+    cleanup();
+    await i18n.changeLanguage('en');
+  });
+
+  it('shows Bambu Studio\'s translation, for a fault that counts and one that does not', async () => {
+    await i18n.changeLanguage('de');
+    render(<HMSErrorModal {...props} errors={[knownError, slotFault]} />);
+
+    expect(await screen.findByText('Die Aufgabe wurde abgebrochen.')).toBeInTheDocument();
+    expect(screen.queryByText(slotFault.description!)).toBeNull();
+    expect(screen.getByTestId('hms-uncounted').textContent).toMatch(/AMS B/);
+  });
+
+  it('keeps English for a text nobody translated and for a language without fault texts', async () => {
+    await i18n.changeLanguage('de');
+    const { unmount } = render(<HMSErrorModal {...props} errors={[{ ...knownError, description: 'Brand new fault.' }, knownError]} />);
+    await screen.findByText('Die Aufgabe wurde abgebrochen.');
+    expect(screen.getByText('Brand new fault.')).toBeInTheDocument();
+    unmount();
+
+    await i18n.changeLanguage('uk');
+    render(<HMSErrorModal {...props} errors={[knownError]} />);
+    expect(await screen.findByText('The task was canceled.')).toBeInTheDocument();
   });
 });

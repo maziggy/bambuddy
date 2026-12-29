@@ -16,7 +16,8 @@ text differs on that model (0300_8001 is "paused by the user" on some models and
 "paused by a pause command in the file" on others). A code Bambu lists with
 empty text is stored as "" and reads as no description.
 
-Only English ships; Bambu Studio has more languages if that is ever wanted.
+English only. The page translates it from ``frontend/src/data/hms/``, which the
+same script writes (#4176).
 """
 
 import json

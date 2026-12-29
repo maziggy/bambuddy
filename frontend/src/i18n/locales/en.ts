@@ -3678,6 +3678,7 @@ export default {
       customHoursLabel: 'Custom session lifetime in hours',
       hoursSuffix: 'hours',
       warning: 'Longer sessions reduce automatic logout protection. Recommended only for trusted single-user deployments.',
+      appliesNextSignIn: 'Applies from your next sign-in. Sign out and back in to use it now.',
     },
 
     // OIDC provider settings
@@ -4079,7 +4080,7 @@ export default {
     passwordPlaceholder: 'Enter your password',
     signIn: 'Sign in',
     signingIn: 'Logging in...',
-    rememberMe: 'Remember Me',
+    rememberMe: 'Keep me signed in on this device',
     forgotPassword: 'Forgot your password?',
     autologinFailed: 'Automatic SSO sign-in failed. Pick a provider below to continue.',
     localDisabledNotice: 'Local sign-in is disabled. Use one of the SSO providers below.',
@@ -5795,6 +5796,7 @@ export default {
       label: "Nozzle flow",
       standard: "Standard",
       highFlow: "High Flow",
+      e3dHighFlow: "E3D High Flow",
       left: "Left",
       right: "Right",
       fromPrinter: "As fitted on {{name}}",
@@ -5980,6 +5982,8 @@ export default {
     maxSpools: 'Max. spools',
     maxSpoolsPlaceholder: 'No limit',
     maxSpoolsHint: 'Optional. How many spools fit in here; the storage overview shows free slots.',
+    parent: 'Inside',
+    parentNone: 'Not inside another location',
     maxSpoolsInvalid: 'Max. spools must be a whole number from 1 to 1000',
     slotsFree: '{{free}} free',
     slotsFull: 'full',

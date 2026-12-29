@@ -3655,6 +3655,7 @@ export default {
       customHoursLabel: 'Individuelle Sitzungsdauer in Stunden',
       hoursSuffix: 'Stunden',
       warning: 'Längere Sitzungen reduzieren den automatischen Abmeldeschutz. Nur für vertrauenswürdige Einzelnutzer-Installationen empfohlen.',
+      appliesNextSignIn: 'Gilt ab deiner nächsten Anmeldung. Melde dich ab und wieder an, um sie jetzt zu nutzen.',
     },
 
     // OIDC provider settings
@@ -4047,7 +4048,7 @@ export default {
     passwordPlaceholder: 'Passwort eingeben',
     signIn: 'Anmelden',
     signingIn: 'Anmeldung läuft...',
-    rememberMe: 'Angemeldet bleiben',
+    rememberMe: 'Auf diesem Gerät angemeldet bleiben',
     forgotPassword: 'Passwort vergessen?',
     autologinFailed: 'Automatische SSO-Anmeldung fehlgeschlagen. Bitte wählen Sie unten einen Anbieter.',
     localDisabledNotice: 'Lokale Anmeldung ist deaktiviert. Bitte verwenden Sie einen der SSO-Anbieter unten.',
@@ -5757,6 +5758,7 @@ export default {
       label: "Düsendurchfluss",
       standard: "Standard",
       highFlow: "High Flow",
+      e3dHighFlow: "E3D High Flow",
       left: "Links",
       right: "Rechts",
       fromPrinter: "Wie in {{name}} eingebaut",
@@ -5942,6 +5944,8 @@ export default {
     maxSpools: 'Max. Spulen',
     maxSpoolsPlaceholder: 'Kein Limit',
     maxSpoolsHint: 'Optional. Wie viele Spulen hier hineinpassen; die Lagerübersicht zeigt freie Fächer.',
+    parent: 'Befindet sich in',
+    parentNone: 'In keinem anderen Lagerort',
     maxSpoolsInvalid: 'Max. Spulen muss eine ganze Zahl von 1 bis 1000 sein',
     slotsFree: '{{free}} frei',
     slotsFull: 'voll',

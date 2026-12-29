@@ -3131,6 +3131,53 @@ def _tray_reports_no_filament(color: str, tray_type: str) -> bool:
     return not tray_type.strip() and color.strip().upper() in ("", "00000000")
 
 
+def _tray_shows_spool(tray: dict, spool, colors_similar=None) -> bool:
+    """Whether a tray reports a spool's material and colour (exact colour without colors_similar).
+
+    Both types reduced to what a slot carries, as the fingerprint check does:
+    a "PLA+" spool is configured, and reported back, as "PLA" (#2902).
+    """
+    tray_type = printer_filament_type(str(tray.get("tray_type") or "")).strip().upper()
+    spool_types = {printer_filament_type(spool.material or "").strip().upper()}
+    if spool.slicer_filament_name:
+        spool_types.add(printer_filament_type(spool.slicer_filament_name).strip().upper())
+    if not tray_type or tray_type not in spool_types:
+        return False
+    tray_rgb = str(tray.get("tray_color") or "").strip().upper()[:6]
+    spool_rgb = str(spool.rgba or "").strip().upper()[:6]
+    if len(tray_rgb) < 6 or len(spool_rgb) < 6:
+        return False
+    return colors_similar(tray_rgb, spool_rgb) if colors_similar else tray_rgb == spool_rgb
+
+
+async def _tag_left_from_another_spool(db, spool, tray: dict, colors_similar) -> bool:
+    """Whether a tray's tag is left from the spool before the assigned one (#4160).
+
+    That is when the assigned spool has no tag of its own and the tray shows its
+    material and colour, and the spool the tag belongs to, archived or not,
+    doesn't look like that. Two spools alike give no such sign, so a real swap
+    between them still goes by the tag. A tag no spool has says nothing either
+    way, and the tray showing the assigned spool decides.
+    """
+    if (spool.tag_uid or "").strip("0") or (spool.tray_uuid or "").strip("0"):
+        return False
+    if not _tray_shows_spool(tray, spool):
+        return False
+    from sqlalchemy import func, or_, select
+
+    from backend.app.models.spool import Spool
+
+    tag = str(tray.get("tag_uid") or "").strip().upper()
+    uuid = str(tray.get("tray_uuid") or "").strip().upper()
+    conditions = []
+    if uuid.strip("0"):
+        conditions.append(func.upper(Spool.tray_uuid) == uuid)
+    if tag.strip("0"):
+        conditions.append(func.upper(Spool.tag_uid) == tag)
+    holders = (await db.execute(select(Spool).where(or_(*conditions)).limit(2))).scalars().all()
+    return not any(_tray_shows_spool(tray, holder, colors_similar) for holder in holders)
+
+
 async def _unlink_stale_assignments(printer_id: int, ams_data: list, printing_now: bool) -> None:
     """Unlink built-in inventory assignments whose slot no longer holds their spool.
 
@@ -3277,6 +3324,21 @@ async def _unlink_stale_assignments(printer_id: int, ams_data: list, printing_no
                                 new_load=False,
                                 assigned_by_user_id=assignment.assigned_by_user_id,
                             )
+                        continue
+                    # A tag left from the spool before, while the slot shows the
+                    # assigned spool without a tag: the assignment stays (#4160).
+                    if spool and await _tag_left_from_another_spool(db, spool, current_tray, _colors_similar):
+                        from backend.app.services.slot_filament_weight import forget_tray_tag
+
+                        forget_tray_tag(current_tray)
+                        logger.info(
+                            "Auto-unlink skipped: spool %d AMS%d-T%d — the slot shows its material and colour, "
+                            "the tag is left from the spool before; dropped the tag (uuid=%s)",
+                            assignment.spool_id,
+                            assignment.ams_id,
+                            assignment.tray_id,
+                            tray_uuid,
+                        )
                         continue
                     # Different BL spool or unrecognized — unlink so auto-assign can match
                     logger.info(

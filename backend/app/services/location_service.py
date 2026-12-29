@@ -49,6 +49,65 @@ def location_name_key(name: str) -> str:
     return normalize_location_name(name).lower()
 
 
+# Between the names of a nested location's path: "Garage / Rack 1 / Shelf 2"
+# (#4164). Only ever written, never split: a path is matched against the paths
+# Bambuddy builds itself, so a flat name with a slash in it stays a name.
+PATH_SEPARATOR = " / "
+
+
+def location_paths(locations: list[Location]) -> dict[int, str]:
+    """Each location's full path, from the top level down to its own name.
+
+    A parent missing from ``locations`` ends the path there, and a loop (which
+    the routes refuse, but a database edit could make) stops at the first
+    repeat instead of running forever.
+    """
+    by_id = {loc.id: loc for loc in locations}
+    paths: dict[int, str] = {}
+    for loc in locations:
+        names: list[str] = []
+        seen: set[int] = set()
+        current: Location | None = loc
+        while current is not None and current.id not in seen:
+            seen.add(current.id)
+            names.append(current.name)
+            current = by_id.get(current.parent_id) if current.parent_id is not None else None
+        paths[loc.id] = PATH_SEPARATOR.join(reversed(names))
+    return paths
+
+
+def descendant_ids(locations: list[Location], root_ids: set[int]) -> set[int]:
+    """The ids in ``root_ids`` and every location below them."""
+    children: dict[int, list[int]] = {}
+    for loc in locations:
+        if loc.parent_id is not None:
+            children.setdefault(loc.parent_id, []).append(loc.id)
+    found = set(root_ids)
+    queue = list(root_ids)
+    while queue:
+        for child in children.get(queue.pop(), ()):
+            if child not in found:
+                found.add(child)
+                queue.append(child)
+    return found
+
+
+async def all_locations(db: AsyncSession) -> list[Location]:
+    return list((await db.execute(select(Location))).scalars().all())
+
+
+def lookup_keys(locations: list[Location]) -> dict[str, Location]:
+    """Name and path lookup keys of every location; a name wins over a path."""
+    paths = location_paths(locations)
+    by_key: dict[str, Location] = {}
+    for loc in locations:
+        if loc.parent_id is not None:
+            by_key.setdefault(location_name_key(paths[loc.id]), loc)
+    for loc in locations:
+        by_key[loc.name_key] = loc
+    return by_key
+
+
 def assign_location_name(location: Location, name: str) -> None:
     normalized = normalize_location_name(name)
     location.name = normalized
@@ -69,16 +128,26 @@ async def get_location_by_id(db: AsyncSession, location_id: int) -> Location | N
 
 
 async def get_location_by_name(db: AsyncSession, name: str) -> Location | None:
+    """A location by its name or, for a nested one, its full path (case-insensitive)."""
     key = location_name_key(name)
     result = await db.execute(select(Location).where(Location.name_key == key))
-    return result.scalar_one_or_none()
+    found = result.scalar_one_or_none()
+    if found is not None or PATH_SEPARATOR.strip() not in key:
+        return found
+    return (await get_locations_by_name_keys(db, {key})).get(key)
 
 
 async def get_locations_by_name_keys(db: AsyncSession, keys: set[str]) -> dict[str, Location]:
+    """Locations by name key or, for nested ones, path key (#4164)."""
     if not keys:
         return {}
     result = await db.execute(select(Location).where(Location.name_key.in_(keys)))
-    return {loc.name_key: loc for loc in result.scalars().all()}
+    found = {loc.name_key: loc for loc in result.scalars().all()}
+    rest = {key for key in keys - found.keys() if PATH_SEPARATOR.strip() in key}
+    if rest:
+        by_key = lookup_keys(await all_locations(db))
+        found.update({key: by_key[key] for key in rest if key in by_key})
+    return found
 
 
 async def _create_location_or_get_existing(db: AsyncSession, normalized: str) -> Location:
@@ -197,6 +266,11 @@ async def resolve_spoolman_location_string(
     )
     if resolved is None:
         return None, False
+    # Spoolman has one text field for it, so a nested location is written there
+    # as its full path (#4164).
+    if resolved.location_id is not None:
+        locations = await all_locations(db)
+        return location_paths(locations).get(resolved.location_id, resolved.storage_location), True
     return resolved.storage_location, True
 
 

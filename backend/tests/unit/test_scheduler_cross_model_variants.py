@@ -496,7 +496,7 @@ async def test_a_job_given_back_to_wait_for_filament_orders_by_its_shortest_time
     item = await _taken_then_given_back(
         queue_db,
         scheduler,
-        patch.object(scheduler, "_filament_wait_wanted", AsyncMock(return_value="PLA Red")),
+        patch.object(scheduler, "_filament_wait_wanted", AsyncMock(return_value=("PLA Red", []))),
     )
     assert item.printer_id is None
     assert "PLA Red" in (item.waiting_reason or "")

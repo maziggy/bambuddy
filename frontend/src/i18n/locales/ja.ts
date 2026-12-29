@@ -5943,6 +5943,8 @@ export default {
     maxSpools: '最大スプール数',
     maxSpoolsPlaceholder: '上限なし',
     maxSpoolsHint: '任意。ここに収まるスプールの数です。ストレージ概要に空きスロットが表示されます。',
+    parent: '所属先',
+    parentNone: '他の場所に含めない',
     maxSpoolsInvalid: '最大スプール数は1〜1000の整数で指定してください',
     slotsFree: '空き{{free}}',
     slotsFull: '満杯',

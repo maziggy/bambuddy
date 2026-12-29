@@ -5931,6 +5931,8 @@ export default {
     maxSpools: 'Nb max. de bobines',
     maxSpoolsPlaceholder: 'Aucune limite',
     maxSpoolsHint: 'Facultatif. Nombre de bobines que cet emplacement peut contenir ; la vue du stockage affiche les places libres.',
+    parent: 'Dans',
+    parentNone: 'Dans aucun autre emplacement',
     maxSpoolsInvalid: 'Le nombre max. de bobines doit être un entier de 1 à 1000',
     slotsFree: '{{free}} libres',
     slotsFull: 'plein',

@@ -5986,6 +5986,8 @@ export default {
     maxSpools: 'Maks. szpul',
     maxSpoolsPlaceholder: 'Bez limitu',
     maxSpoolsHint: 'Opcjonalnie. Ile szpul się tu mieści; przegląd magazynu pokazuje wolne miejsca.',
+    parent: 'Wewnątrz',
+    parentNone: 'Nie znajduje się w innej lokalizacji',
     maxSpoolsInvalid: 'Maks. szpul musi być liczbą całkowitą od 1 do 1000',
     slotsFree: 'wolne: {{free}}',
     slotsFull: 'pełne',

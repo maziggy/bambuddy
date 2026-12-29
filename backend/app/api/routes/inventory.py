@@ -84,11 +84,14 @@ from backend.app.services import filament_profile_default as profile_defaults
 from backend.app.services.ams_assignment_lock import get_ams_assignment_lock
 from backend.app.services.location_service import (
     DUPLICATE_LOCATION_NAME,
+    all_locations,
     assign_location_name,
     count_internal_spools_at_location,
+    descendant_ids,
     get_location_by_id,
     get_location_by_name,
     location_name_key,
+    location_paths,
     prepare_internal_spool_payload,
     rename_location as rename_location_record,
 )
@@ -793,7 +796,13 @@ async def _spool_counts_for_locations(
                     except ValueError:
                         continue
                     by_key[key] = by_key.get(key, 0) + 1
-                return {loc.id: by_key.get(loc.name_key, 0) for loc in locations}
+                # A nested location's spools carry its path there (#4164).
+                paths = location_paths(await all_locations(db))
+                spoolman_counts: dict[int, int] = {}
+                for loc in locations:
+                    keys = {loc.name_key, location_name_key(paths.get(loc.id, loc.name))}
+                    spoolman_counts[loc.id] = sum(by_key.get(key, 0) for key in keys)
+                return spoolman_counts
 
     counts: dict[int, int] = {}
     for loc in locations:
@@ -801,12 +810,14 @@ async def _spool_counts_for_locations(
     return counts
 
 
-def _location_to_response(location: Location, spool_count: int) -> LocationResponse:
+def _location_to_response(location: Location, spool_count: int, path: str | None = None) -> LocationResponse:
     return LocationResponse(
         id=location.id,
         name=location.name,
         identifier=location.identifier,
         max_spools=location.max_spools,
+        parent_id=location.parent_id,
+        path=path or location.name,
         spool_count=spool_count,
         created_at=location.created_at,
         updated_at=location.updated_at,
@@ -818,14 +829,82 @@ async def list_locations(
     db: AsyncSession = Depends(get_db, scope="function"),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_READ),
 ):
-    """List all storage locations with spool counts."""
+    """List all storage locations with spool counts, in path order."""
     settings = await _load_settings_map(db)
-    result = await db.execute(select(Location))
+    found = await all_locations(db)
+    paths = location_paths(found)
     # Sorted in Python, not SQL: "Drybox 2" belongs before "Drybox 10", and
-    # ORDER BY name gives the opposite (plain lexicographic) order.
-    locations = sorted(result.scalars().all(), key=lambda loc: natural_sort_key(loc.name))
+    # ORDER BY name gives the opposite (plain lexicographic) order. By path, so
+    # a rack's shelves follow the rack (#4164).
+    locations = sorted(found, key=lambda loc: natural_sort_key(paths[loc.id]))
     counts = await _spool_counts_for_locations(db, locations, settings)
-    return [_location_to_response(loc, counts.get(loc.id, 0)) for loc in locations]
+    return [_location_to_response(loc, counts.get(loc.id, 0), paths[loc.id]) for loc in locations]
+
+
+LOCATION_PATH_TAKEN = "Another location already has this name or path"
+
+
+def _check_paths(locations: list[Location], changed: set[int]) -> None:
+    """Refuse a nesting whose path is another location's name or path (#4164).
+
+    A lookup by name falls back to the path, so the two must never be equal,
+    or a Spoolman location string would stand for two places.
+    """
+    paths = location_paths(locations)
+    holders: dict[str, set[int]] = {}
+    for loc in locations:
+        for key in {loc.name_key, location_name_key(paths[loc.id])}:
+            holders.setdefault(key, set()).add(loc.id)
+    for loc in locations:
+        if loc.id in changed and any(
+            holders[key] - {loc.id} for key in {loc.name_key, location_name_key(paths[loc.id])}
+        ):
+            raise HTTPException(status_code=409, detail=LOCATION_PATH_TAKEN)
+
+
+async def _move_spoolman_paths(
+    db: AsyncSession,
+    locations: list[Location],
+    old_paths: dict[int, str],
+    old_names: dict[int, str],
+) -> None:
+    """Rewrite Spoolman's location strings of the locations whose path changed.
+
+    A spool there holds the full path, or the bare name from before it was
+    nested; both move to the new path. Runs before the local commit, and a
+    Spoolman failure rolls the change back, so the two never disagree.
+    """
+    settings = await _load_settings_map(db)
+    client = await _ensure_spoolman_client(settings)
+    if not client:
+        return
+    new_paths = location_paths(locations)
+    moves: list[tuple[str, str]] = []
+    for loc_id, old_path in old_paths.items():
+        new_path = new_paths.get(loc_id)
+        if new_path is None:
+            continue
+        for old in (old_path, old_names[loc_id]):
+            if old != new_path and (old, new_path) not in moves:
+                moves.append((old, new_path))
+    done: list[tuple[str, str]] = []
+    for old, new in moves:
+        try:
+            await client.rename_location(old, new)
+        except Exception as exc:
+            logger.warning("Spoolman location rename failed for %s -> %s: %s", old, new, exc)
+            # Undo the ones Spoolman already took, last first, so it isn't left
+            # with paths the rolled-back catalog doesn't know and the next sync
+            # would import as new locations. Two strings that went to one path
+            # come back as the bare name, which still finds the location.
+            for undo_old, undo_new in reversed(done):
+                try:
+                    await client.rename_location(undo_new, undo_old)
+                except Exception as undo_exc:  # noqa: BLE001 — best effort, logged
+                    logger.warning("Could not undo the Spoolman rename %s -> %s: %s", undo_old, undo_new, undo_exc)
+            await db.rollback()
+            raise HTTPException(status_code=502, detail="Spoolman rename failed; local change rolled back") from exc
+        done.append((old, new))
 
 
 @router.post("/locations", response_model=LocationResponse, status_code=201)
@@ -834,13 +913,18 @@ async def create_location(
     db: AsyncSession = Depends(get_db, scope="function"),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
-    """Create a storage location."""
+    """Create a storage location, at the top level or inside ``parent_id``."""
     existing = await get_location_by_name(db, data.name)
     if existing:
         raise HTTPException(status_code=409, detail=DUPLICATE_LOCATION_NAME)
-    location = Location(identifier=data.identifier, max_spools=data.max_spools)
+    if data.parent_id is not None and await get_location_by_id(db, data.parent_id) is None:
+        raise HTTPException(status_code=404, detail="Parent location not found")
+    location = Location(identifier=data.identifier, max_spools=data.max_spools, parent_id=data.parent_id)
     assign_location_name(location, data.name)
     db.add(location)
+    if data.parent_id is not None:
+        await db.flush()
+        _check_paths(await all_locations(db), {location.id})
     try:
         await db.commit()
     except IntegrityError as exc:
@@ -848,7 +932,7 @@ async def create_location(
         raise HTTPException(status_code=409, detail=DUPLICATE_LOCATION_NAME) from exc
     await db.refresh(location)
     await ws_manager.broadcast({"type": "inventory_changed"})
-    return _location_to_response(location, 0)
+    return _location_to_response(location, 0, location_paths(await all_locations(db)).get(location.id))
 
 
 @router.patch("/locations/{location_id}", response_model=LocationResponse)
@@ -858,7 +942,7 @@ async def update_location(
     db: AsyncSession = Depends(get_db, scope="function"),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
-    """Update a storage location (rename propagates to assigned spools)."""
+    """Update a storage location (rename or move propagates to assigned spools)."""
     location = await get_location_by_id(db, location_id)
     if not location:
         raise HTTPException(status_code=404, detail="Location not found")
@@ -869,34 +953,35 @@ async def update_location(
     if "max_spools" in data.model_fields_set:
         location.max_spools = data.max_spools
 
-    if data.name is not None and data.name != old_name:
-        try:
-            await rename_location_record(db, location, data.name)
-        except ValueError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
+    locations = await all_locations(db)
+    renamed = data.name is not None and data.name != old_name
+    moved = "parent_id" in data.model_fields_set and data.parent_id != location.parent_id
+    if renamed or moved:
+        branch = descendant_ids(locations, {location.id})
+        old_paths = {loc_id: path for loc_id, path in location_paths(locations).items() if loc_id in branch}
+        old_names = {loc.id: loc.name for loc in locations if loc.id in branch}
+        if moved:
+            if data.parent_id is not None:
+                if data.parent_id in branch:
+                    raise HTTPException(status_code=400, detail="A location cannot sit inside itself")
+                if not any(loc.id == data.parent_id for loc in locations):
+                    raise HTTPException(status_code=404, detail="Parent location not found")
+            location.parent_id = data.parent_id
+        if renamed and data.name is not None:
+            try:
+                await rename_location_record(db, location, data.name)
+            except ValueError as exc:
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
+        _check_paths(locations, branch)
 
         # Cascade to Spoolman BEFORE the local commit so a Spoolman failure
-        # rolls back the local rename instead of leaving the catalog and
+        # rolls back the local change instead of leaving the catalog and
         # Spoolman's per-spool `location` field permanently diverged. Without
         # this ordering, a partial failure makes the next location-sync recreate
-        # the old name as a duplicate catalog row (#1505 review blocker).
-        settings = await _load_settings_map(db)
-        client = await _ensure_spoolman_client(settings)
-        if client:
-            try:
-                await client.rename_location(old_name, location.name)
-            except Exception as exc:
-                logger.warning(
-                    "Spoolman location rename failed for %s -> %s: %s",
-                    old_name,
-                    location.name,
-                    exc,
-                )
-                await db.rollback()
-                raise HTTPException(
-                    status_code=502,
-                    detail="Spoolman rename failed; local rename rolled back",
-                ) from exc
+        # the old name as a duplicate catalog row (#1505 review blocker). A
+        # nested location's path changes with its parent's, so the whole branch
+        # below it moves (#4164).
+        await _move_spoolman_paths(db, locations, old_paths, old_names)
 
     try:
         await db.commit()
@@ -907,7 +992,8 @@ async def update_location(
     settings = await _load_settings_map(db)
     counts = await _spool_counts_for_locations(db, [location], settings)
     await ws_manager.broadcast({"type": "inventory_changed"})
-    return _location_to_response(location, counts.get(location.id, 0))
+    path = location_paths(await all_locations(db)).get(location.id)
+    return _location_to_response(location, counts.get(location.id, 0), path)
 
 
 @router.delete("/locations/{location_id}")
@@ -925,6 +1011,19 @@ async def delete_location(
     counts = await _spool_counts_for_locations(db, [location], settings, strict=True)
     if counts.get(location.id, 0) > 0:
         raise HTTPException(status_code=409, detail="Location has spools assigned and cannot be deleted")
+
+    # Its children move up to its own parent, and with them their paths (#4164).
+    locations = await all_locations(db)
+    branch = descendant_ids(locations, {location.id}) - {location.id}
+    if branch:
+        old_paths = {loc_id: path for loc_id, path in location_paths(locations).items() if loc_id in branch}
+        old_names = {loc.id: loc.name for loc in locations if loc.id in branch}
+        for child in locations:
+            if child.parent_id == location.id:
+                child.parent_id = location.parent_id
+        remaining = [loc for loc in locations if loc.id != location.id]
+        _check_paths(remaining, branch)
+        await _move_spoolman_paths(db, remaining, old_paths, old_names)
 
     await db.delete(location)
     await db.commit()
@@ -1557,6 +1656,7 @@ async def list_spools(
     include_archived: bool = False,
     location_id: list[int] | None = Query(None),
     no_location: bool = False,
+    include_children: bool = False,
     db: AsyncSession = Depends(get_db, scope="function"),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_READ),
 ):
@@ -1564,7 +1664,8 @@ async def list_spools(
 
     ``location_id`` (repeatable) and ``no_location`` narrow the list to those
     storage locations, or to spools without one; together they mean either
-    (#4163). An unknown id matches nothing.
+    (#4163). An unknown id matches nothing. ``include_children`` adds every
+    location below the ones asked for (#4164).
     """
     query = select(Spool).options(*spool_response_loads())
     if not include_archived:
@@ -1572,7 +1673,10 @@ async def list_spools(
     if location_id or no_location:
         wanted = []
         if location_id:
-            wanted.append(Spool.location_id.in_(location_id))
+            ids = set(location_id)
+            if include_children:
+                ids = descendant_ids(await all_locations(db), ids)
+            wanted.append(Spool.location_id.in_(ids))
         if no_location:
             wanted.append(Spool.location_id.is_(None))
         query = query.where(or_(*wanted))

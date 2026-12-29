@@ -5930,6 +5930,8 @@ export default {
     maxSpools: '最大線軸數',
     maxSpoolsPlaceholder: '不限',
     maxSpoolsHint: '選填。此處可容納的線軸數量；儲存概覽會顯示空閒位置。',
+    parent: '位於',
+    parentNone: '不在其他位置內',
     maxSpoolsInvalid: '最大線軸數必須是 1 到 1000 之間的整數',
     slotsFree: '剩餘{{free}}個空位',
     slotsFull: '已滿',

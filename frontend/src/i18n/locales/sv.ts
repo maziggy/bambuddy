@@ -6010,6 +6010,8 @@ errors: {
     maxSpools: 'Max antal spolar',
     maxSpoolsPlaceholder: 'Ingen gräns',
     maxSpoolsHint: 'Valfritt. Hur många spolar som ryms här; förvaringsöversikten visar lediga platser.',
+    parent: 'Inuti',
+    parentNone: 'Inte inuti en annan plats',
     maxSpoolsInvalid: 'Max antal spolar måste vara ett heltal från 1 till 1000',
     slotsFree: '{{free}} lediga',
     slotsFull: 'fullt',

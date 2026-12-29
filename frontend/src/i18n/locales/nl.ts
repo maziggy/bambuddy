@@ -5978,6 +5978,8 @@ export default {
     maxSpools: 'Max. spoelen',
     maxSpoolsPlaceholder: 'Geen limiet',
     maxSpoolsHint: 'Optioneel. Hoeveel spoelen hier passen; het opslagoverzicht toont vrije plekken.',
+    parent: 'Binnen',
+    parentNone: 'Niet binnen een andere locatie',
     maxSpoolsInvalid: 'Max. spoelen moet een geheel getal van 1 tot 1000 zijn',
     slotsFree: '{{free}} vrij',
     slotsFull: 'vol',

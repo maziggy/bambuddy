@@ -5981,6 +5981,8 @@ export default {
     maxSpools: 'Max. spools',
     maxSpoolsPlaceholder: 'No limit',
     maxSpoolsHint: 'Optional. How many spools fit in here; the storage overview shows free slots.',
+    parent: 'Inside',
+    parentNone: 'Not inside another location',
     maxSpoolsInvalid: 'Max. spools must be a whole number from 1 to 1000',
     slotsFree: '{{free}} free',
     slotsFull: 'full',

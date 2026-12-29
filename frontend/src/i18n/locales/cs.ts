@@ -3056,7 +3056,7 @@ export default {
     maxWaitHoursPlaceholder: 'Bez limitu',
     inventoryColoursTitle: 'Barvy ze skladu v přepsání filamentu',
     inventoryColours: 'Zobrazit barvy ze skladu',
-    inventoryColoursDescription: 'Nabízí barvy z vestavěného skladu, které nemá zavedené žádná tiskárna, i s jejich zásobou. Úloha čekající na takovou barvu upozorní, když žádná nezbývá, a může se odeslat oznámení „Filament není skladem“.',
+    inventoryColoursDescription: 'Nabízí barvy ze skladu (vestavěného nebo Spoolman), které nemá zavedené žádná tiskárna, i s jejich zásobou. Úloha čekající na takovou barvu upozorní, když žádná nezbývá, a může se odeslat oznámení „Filament není skladem“.',
     dispatchOrderTitle: 'Pořadí tiskáren pro úlohy na libovolný model',
     dispatchOrderDescription: 'Když je úloha zařazena pro libovolnou tiskárnu daného modelu, určuje toto nastavení, která z tiskáren, jež ji mohou převzít, ji dostane. Tiskárna, která je zaneprázdněná, offline nebo nemá dost filamentu, se bez ohledu na pořadí přeskočí.',
     dispatchOrderLabel: 'Vybrat tiskárnu',

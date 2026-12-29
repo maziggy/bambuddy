@@ -406,6 +406,18 @@ class TestStagedAndLoadedInBetween:
         assert stock.await_count == 2
 
     @pytest.mark.asyncio
+    async def test_buying_one_of_two_filaments_ends_only_its_stock(self, ctx):
+        """The job lacks brown and blue. Blue is bought: the brown stays told."""
+        scheduler, waiting, stock = await self._start(ctx)
+        item_id = await self._staged(ctx, {"printer_id": 1}, [*FORCED, self.BLUE])
+        await self._pass(ctx, scheduler, waiting, stock)
+        asks = {text for _, kind, text in scheduler._wait_notices.held_by(item_id) if kind == _STOCK}
+        assert asks == {"PLA Earth Brown", "PLA Blue"}
+        await self._pass(ctx, scheduler, waiting, stock, grams={"#0000FF": 500.0})
+        asks = {text for _, kind, text in scheduler._wait_notices.held_by(item_id) if kind == _STOCK}
+        assert asks == {"PLA Earth Brown"}
+
+    @pytest.mark.asyncio
     async def test_an_unread_inventory_does_not_end_out_of_stock(self, ctx):
         scheduler, waiting, stock = await self._start(ctx)
         await self._staged(ctx, {"printer_id": 1})

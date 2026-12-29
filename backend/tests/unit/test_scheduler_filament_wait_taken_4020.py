@@ -106,11 +106,12 @@ class TestPinnedJobOnATakenPrinter:
         assert scheduler.filament_holds_snapshot()[item_id] == [FilamentHold(item_id, 1, None, (BROWN, PLA))]
 
     @pytest.mark.asyncio
-    async def test_with_nothing_short_it_reads_plain_busy(self, ctx):
+    async def test_lacking_nothing_it_reads_plain_busy(self, ctx):
+        """Nothing short and nothing missing; a missing filament alone is named (#4077)."""
         await _mode(ctx)
         item_id = await _add_item(ctx, printer_id=1)
         scheduler = PrintScheduler()
 
-        await _run(ctx, scheduler, unmatched_items={item_id}, idle=lambda pid: False, extra_patches=_todo(scheduler))
+        await _run(ctx, scheduler, idle=lambda pid: False, extra_patches=_todo(scheduler))
 
         assert (await _get(ctx, item_id)).waiting_reason == "Busy: X1C-1"

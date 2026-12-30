@@ -135,6 +135,8 @@ class FileUpdate(IgnoresNullForRequiredColumns):
     external_url: str | None = Field(None, max_length=500)
     # The file clears its own plate (#3576)
     clears_plate: bool | None = None
+    # The file prints from the external spool only, never from an AMS (#4128)
+    external_spool_only: bool | None = None
 
     @field_validator("external_url")
     @classmethod
@@ -187,6 +189,7 @@ class FileResponse(BaseModel):
     external_url: str | None = None
     # The file clears its own plate (#3576)
     clears_plate: bool = False
+    external_spool_only: bool = False
     photos: list[str] = []
     source_url: str | None = None
 
@@ -273,6 +276,7 @@ class FileListResponse(BaseModel):
     # ``has_notes`` is enough for the card badge; the details modal loads the rest.
     external_url: str | None = None
     clears_plate: bool = False
+    external_spool_only: bool = False
     has_notes: bool = False
     photo_count: int = 0
 
@@ -542,6 +546,7 @@ class VariantGroupMemberResponse(BaseModel):
     target_model: str
     position: int
     clears_plate: bool = False  # the file's own flag (#3576)
+    external_spool_only: bool = False  # the file's own flag (#4128)
 
 
 class VariantGroupResponse(BaseModel):

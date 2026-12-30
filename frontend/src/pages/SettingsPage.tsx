@@ -105,7 +105,7 @@ registerSettingsSearch({ labelKey: 'settings.tempFanPresetsTitle', labelFallback
 registerSettingsSearch({ labelKey: 'settings.staggeredStart', labelFallback: 'Staggered Start', tab: 'queue', keywords: 'staggered batch delay start queue group', anchor: 'card-staggered' });
 registerSettingsSearch({ labelKey: 'settings.plateClear', labelFallback: 'Plate-Clear Confirmation', tab: 'queue', keywords: 'plate clear confirm auto queue power smart plug switch on wake', anchor: 'card-plate' });
 registerSettingsSearch({ labelKey: 'settings.dispatchOrderTitle', labelFallback: 'Printer Order for Any-Model Jobs', tab: 'queue', keywords: 'printer order any model dispatch pick wear hours least recently used idle priority farm balance', anchor: 'card-dispatch-order' });
-registerSettingsSearch({ labelKey: 'settings.inventoryColoursTitle', labelFallback: 'Inventory Colours in the Filament Override', tab: 'queue', keywords: 'inventory colours colors filament override stock spool print dialog out of stock', anchor: 'card-inventory-colours' }); // (#3590)
+registerSettingsSearch({ labelKey: 'settings.inventoryColoursTitle', labelFallback: 'Inventory Colours in the Filament Override', tab: 'queue', keywords: 'inventory colours colors filament override stock spool print dialog out of stock spoolman', anchor: 'card-inventory-colours' }); // (#3590, #4170)
 registerSettingsSearch({ labelKey: 'settings.concurrentUploadsTitle', labelFallback: 'Concurrent Uploads', tab: 'queue', keywords: 'concurrent parallel upload transfer ftp queue slow farm simultaneous', anchor: 'card-concurrent-uploads' });
 registerSettingsSearch({ labelKey: 'settings.gcodeInjection', labelFallback: 'G-code Injection', tab: 'queue', keywords: 'gcode injection start end autoprint farmloop swapmod autoclear printflow', anchor: 'card-gcode' });
 registerSettingsSearch({ labelKey: 'settings.slicerCard', labelFallback: 'Slicer', tab: 'queue', keywords: 'slicer orcaslicer bambustudio orca bambu api sidecar url docker preferred', anchor: 'card-slicer' });
@@ -189,7 +189,7 @@ registerSettingsSearch({ labelKey: 'settings.catalog.spoolCatalog', labelFallbac
 registerSettingsSearch({ labelKey: 'settings.colorCatalog.title', labelFallback: 'Color Catalog', tab: 'filament', keywords: 'color catalog hex swatch palette sync reset', anchor: 'card-color-catalog' });
 // Failure detection sub-cards
 registerSettingsSearch({ labelKey: 'settings.tabs.failureDetection', labelFallback: 'Failure Detection', tab: 'failure-detection', keywords: 'failure detection ai ml obico octoeverywhere spaghetti detect monitoring api key confidence', anchor: 'card-fd-provider' });
-registerSettingsSearch({ labelKey: 'failureDetection.perPrinterTitle', labelFallback: 'Per-Printer Settings', tab: 'failure-detection', keywords: 'failure detection per printer enable per-printer sensitivity', anchor: 'card-fd-perprinter' });
+registerSettingsSearch({ labelKey: 'failureDetection.perPrinterTitle', labelFallback: 'Per-Printer Settings', tab: 'failure-detection', keywords: 'failure detection per printer enable per-printer sensitivity camera chamber birdseye', anchor: 'card-fd-perprinter' });
 registerSettingsSearch({ labelKey: 'failureDetection.statusTitle', labelFallback: 'Detection Status', tab: 'failure-detection', keywords: 'failure detection status running connection', anchor: 'card-fd-status' });
 registerSettingsSearch({ labelKey: 'failureDetection.historyTitle', labelFallback: 'Detection History', tab: 'failure-detection', keywords: 'failure detection history log events', anchor: 'card-fd-history' });
 // Email auth sub-cards (subTab=email)
@@ -534,6 +534,12 @@ export function SettingsPage() {
     queryKey: ['settings'],
     queryFn: api.getSettings,
   });
+  // The session lifetime this page opened with. A new value only reaches tokens
+  // issued after it, so the card says so until the page is left (#1706).
+  const loadedSessionHoursRef = useRef<number | null>(null);
+  if (loadedSessionHoursRef.current === null && settings) {
+    loadedSessionHoursRef.current = settings.session_max_hours ?? 24;
+  }
 
   const {
     data: storageUsage,
@@ -1789,12 +1795,10 @@ export function SettingsPage() {
 
   // Cross-tab search is powered by the module-level registry in lib/settingsSearch.
   // Resolve i18n labels here so language changes take effect without re-registering.
-  // The inventory-colours card is not rendered in Spoolman mode (#3590), and
-  // the MCP card only for users with api_keys:read (#3818), so their entries
-  // must not lead there either.
+  // The MCP card is only rendered for users with api_keys:read (#3818), so its
+  // entry must not lead there either.
   const searchIndex = getSettingsSearchEntries()
     .filter(e => e.tab !== 'wled' || canManageWled)
-    .filter(e => e.anchor !== 'card-inventory-colours' || !localSettings?.spoolman_enabled)
     .filter(e => e.anchor !== 'card-mcp' || hasPermission('api_keys:read'))
     .map(e => ({
     ...e,
@@ -6721,10 +6725,9 @@ export function SettingsPage() {
             </CardContent>
           </Card>
 
-          {/* Inventory colours in the print dialog's filament override (#3590).
-              The print dialog has the same switch; this card is the other way in.
-              Not offered in Spoolman mode: the built-in inventory is not used there. */}
-          {!localSettings.spoolman_enabled && (
+          {/* Inventory colours in the print dialog's filament override (#3590),
+              built-in or Spoolman (#4170). The print dialog has the same switch;
+              this card is the other way in. */}
           <Card id="card-inventory-colours">
             <CardHeader>
               <h3 className="text-base font-semibold text-white flex items-center gap-2">
@@ -6739,7 +6742,7 @@ export function SettingsPage() {
                     {t('settings.inventoryColours', 'Show inventory colours')}
                   </p>
                   <p className="text-xs text-bambu-gray mt-1">
-                    {t('settings.inventoryColoursDescription', 'Offers colours from the built-in inventory that no printer has loaded, with their stock. A job waiting for such a colour says when none is left, and the "Filament Out of Stock" notification can be sent.')}
+                    {t('settings.inventoryColoursDescription', 'Offers colours from the inventory (built-in or Spoolman) that no printer has loaded, with their stock. A job waiting for such a colour says when none is left, and the "Filament Out of Stock" notification can be sent.')}
                   </p>
                 </div>
                 <label className="relative inline-flex items-center cursor-pointer">
@@ -6755,7 +6758,6 @@ export function SettingsPage() {
               </div>
             </CardContent>
           </Card>
-          )}
           </div>
         </div>
           )}
@@ -7728,6 +7730,12 @@ export function SettingsPage() {
                         <span className="text-sm text-bambu-gray">{t('settings.sessionPolicy.hoursSuffix')}</span>
                       </div>
                     </div>
+                    {loadedSessionHoursRef.current !== null &&
+                      (localSettings?.session_max_hours ?? 24) !== loadedSessionHoursRef.current && (
+                      <p className="text-xs text-bambu-gray" data-testid="session-policy-next-sign-in">
+                        {t('settings.sessionPolicy.appliesNextSignIn')}
+                      </p>
+                    )}
                     {(localSettings?.session_max_hours ?? 24) > 24 && (
                       <div className="flex items-start gap-2 p-3 rounded-lg bg-yellow-50 dark:bg-yellow-500/10 border border-yellow-300 dark:border-yellow-500/30">
                         <AlertTriangle className="w-4 h-4 text-yellow-600 dark:text-yellow-400 flex-shrink-0 mt-0.5" />

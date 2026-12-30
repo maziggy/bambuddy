@@ -68,6 +68,8 @@ from backend.app.schemas.spoolman import (
 from backend.app.schemas.supplier import SpoolSupplierLinkInput
 from backend.app.services import filament_profile_default as profile_defaults
 from backend.app.services.location_service import (
+    all_locations,
+    descendant_ids,
     enrich_spool_dicts_with_location_id,
     maybe_sync_spoolman_locations,
     resolve_spoolman_location_string,
@@ -78,6 +80,7 @@ from backend.app.services.slot_assignment import assign_spoolman_spool
 from backend.app.services.slot_filament_weight import (
     SPOOLMAN,
     filament_weight,
+    forget_tray_tag,
     is_rfid_tray,
     reads_as,
     spool_tags,
@@ -541,10 +544,18 @@ class SpoolSlotAssignmentRequest(BaseModel):
 @router.get("/spools")
 async def list_spools(
     include_archived: bool = Query(False),
+    location_id: list[int] | None = Query(None),
+    no_location: bool = Query(False),
+    include_children: bool = Query(False),
     db: AsyncSession = Depends(get_db, scope="function"),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_READ),
 ) -> list[dict]:
-    """Return all Spoolman spools in the InventorySpool format."""
+    """Return all Spoolman spools in the InventorySpool format.
+
+    ``location_id`` (repeatable) and ``no_location`` filter as on the built-in
+    list (#4163), ``include_children`` too (#4164). Spoolman is still read in
+    full; the filter runs on its answer.
+    """
     client = await _get_client(db)
     # Sync after we have the route-resolved client so tests that patch the
     # route module's get_spoolman_client/init_spoolman_client also catch the
@@ -565,6 +576,14 @@ async def list_spools(
             spool_ids.append(m["id"])
         except ValueError as exc:
             logger.warning("Skipping malformed Spoolman spool (id=%r): %s", s.get("id"), exc)
+
+    await enrich_spool_dicts_with_location_id(db, mapped)
+    if location_id or no_location:
+        wanted = set(location_id or ())
+        if wanted and include_children:
+            wanted = descendant_ids(await all_locations(db), wanted)
+        mapped = [m for m in mapped if m["location_id"] in wanted or (no_location and m["location_id"] is None)]
+        spool_ids = [m["id"] for m in mapped]
 
     if spool_ids:
         kp_result = await db.execute(select(SpoolmanKProfile).where(SpoolmanKProfile.spoolman_spool_id.in_(spool_ids)))
@@ -587,7 +606,6 @@ async def list_spools(
         for m in mapped:
             m["suppliers"] = links_by_spool.get(m["id"], [])
 
-    await enrich_spool_dicts_with_location_id(db, mapped)
     return mapped
 
 
@@ -1752,6 +1770,8 @@ async def get_all_spoolman_slot_assignments(
                 spoolman_spool_id=s.spoolman_spool_id,
                 ams_label=_ams_label_for(s.printer_id, s.ams_id),
                 printer_model=s.printer.model if s.printer else None,
+                pending_config=s.pending_config,
+                assigned_at=s.assigned_at,
             )
         )
     return enriched
@@ -2204,6 +2224,16 @@ async def apply_spoolman_spool_to_slot(
                     holder.get("id"),
                 )
                 then_weight = None
+        # As in the built-in inventory (#4160): a spool without a tag assigned
+        # over a tag drops it, or the old spool's tag puts that spool back.
+        if tags and not spool_tags(spool) and forget_tray_tag(live_slot):
+            logger.info(
+                "Printer %d AMS%d-T%d: dropped the tag in the tray, Spoolman spool %d without a tag was assigned",
+                printer_id,
+                ams_id,
+                tray_id,
+                spoolman_spool_id,
+            )
 
     sent = mqtt_client.ams_set_filament_setting(
         ams_id=ams_id,

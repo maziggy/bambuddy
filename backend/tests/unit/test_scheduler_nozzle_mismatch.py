@@ -416,10 +416,13 @@ async def archive_case(tmp_path):
         await engine.dispose()
 
 
-async def _run_start_print(ctx, *, installed_nozzles, nozzle_rack=None):
+async def _run_start_print(ctx, *, installed_nozzles, nozzle_rack=None, nozzle_types=None):
     scheduler = PrintScheduler()
+    types = list(nozzle_types or [None] * len(installed_nozzles))
     status = SimpleNamespace(
-        nozzles=[SimpleNamespace(nozzle_diameter=d) for d in installed_nozzles],
+        nozzles=[
+            SimpleNamespace(nozzle_diameter=d, nozzle_type=t) for d, t in zip(installed_nozzles, types, strict=True)
+        ],
         nozzle_rack=nozzle_rack or [],
     )
     # The mismatch case returns before the upload path; the match case drives it

@@ -1178,6 +1178,53 @@ def extract_extruder_nozzles_from_3mf(file_path: Path, plate_id: int | None = No
     return needed or None
 
 
+def extract_extruder_flows_from_3mf(file_path: Path, plate_id: int | None = None) -> dict[int, str] | None:
+    """The nozzle flow each extruder the plate prints with was sliced for (#4152).
+
+    Keyed by MQTT extruder id, like ``extract_extruder_nozzles_from_3mf``; the
+    value is the slicer's name (``"Standard"``, ``"High Flow"``,
+    ``"E3D High Flow"``, or another it writes, such as ``"Hybrid"`` for a
+    mixed hotend rack). Read from ``nozzle_volume_type`` in
+    ``project_settings.config``, which is what the printer compares at the
+    start. The per-extruder ``extruder_nozzle_volume_type`` is not used: Bambu
+    Studio writes Standard there whatever the flow.
+
+    A single-extruder file gives its one extruder. A file with several gives
+    the extruders its plate prints from, which only
+    ``extract_extruder_nozzles_from_3mf`` can tell, so None when it can't. An
+    unreadable file gives None. Never raises.
+    """
+    try:
+        with zipfile.ZipFile(file_path) as zf:
+            if "Metadata/project_settings.config" not in zf.namelist():
+                return None
+            data = json.loads(zf.read("Metadata/project_settings.config").decode())
+    except Exception as exc:
+        logger.warning("Failed to read nozzle flows from %s: %s", file_path, exc)
+        return None
+    if not isinstance(data, dict):
+        return None
+    flows = data.get("nozzle_volume_type")
+    if isinstance(flows, str):
+        flows = [flows]
+    if not isinstance(flows, list) or not flows or not all(isinstance(f, str) and f.strip() for f in flows):
+        return None
+    # Without a map only a single-extruder file says which extruder is which.
+    physical = data.get("physical_extruder_map") or (["0"] if len(flows) == 1 else None)
+    if not isinstance(physical, list) or len(physical) != len(flows):
+        return None
+    try:
+        by_id = {int(str(mqtt_id)): flow.strip() for mqtt_id, flow in zip(physical, flows, strict=True)}
+    except ValueError:
+        return None
+    if len(by_id) == 1:
+        return by_id
+    used = extract_extruder_nozzles_from_3mf(file_path, plate_id=plate_id)
+    if not used or any(extruder_id not in by_id for extruder_id in used):
+        return None
+    return {extruder_id: by_id[extruder_id] for extruder_id in used}
+
+
 @dataclass(frozen=True)
 class PlateMetadata:
     """Combined per-plate slice_info.config values from a single 3MF parse.
@@ -2560,6 +2607,46 @@ def read_model_settings(zf: zipfile.ZipFile) -> XmlElement:
     does not parse even after the repair.
     """
     return ET.fromstring(repair_model_settings_xml(zf.read(MODEL_SETTINGS_PATH)))
+
+
+_PLATE_FILE_RE = re.compile(r"^Metadata/plate_(\d+)\.(gcode|json|png)$")
+
+
+def plate_indices_in_3mf(zf: zipfile.ZipFile, namelist: list[str]) -> list[int]:
+    """The plate numbers a 3MF holds, sorted.
+
+    A sliced file names its plates by ``Metadata/plate_N.gcode``. Without
+    G-code, the plate JSON and PNG files a slicer writes on save name them.
+    A 3MF that has neither still lists its plates in ``model_settings.config``
+    (#4126); a plate there counts only when an object is placed on it, since
+    an empty plate cannot be sliced.
+    """
+    by_kind: dict[str, set[int]] = {"gcode": set(), "json": set(), "png": set()}
+    for name in namelist:
+        match = _PLATE_FILE_RE.match(name)
+        if match:
+            by_kind[match.group(2)].add(int(match.group(1)))
+    if by_kind["gcode"]:
+        return sorted(by_kind["gcode"])
+    if by_kind["json"] or by_kind["png"]:
+        return sorted(by_kind["json"] | by_kind["png"])
+    if MODEL_SETTINGS_PATH not in namelist:
+        return []
+    try:
+        root = read_model_settings(zf)
+    except Exception:
+        return []  # A malformed config names no plates
+    indices: set[int] = set()
+    for plate_elem in root.findall(".//plate"):
+        if plate_elem.find("model_instance") is None:
+            continue
+        for meta in plate_elem.findall("metadata"):
+            if meta.get("key") == "plater_id":
+                try:
+                    indices.add(int(meta.get("value", "")))
+                except ValueError:
+                    pass  # A non-numeric plater_id names no plate
+    return sorted(indices)
 
 
 def repair_3mf_model_settings(zip_bytes: bytes) -> bytes:

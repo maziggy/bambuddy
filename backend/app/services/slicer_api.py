@@ -26,6 +26,19 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def _refused_e3d_flow(response: httpx.Response, nozzle_volume_type: list[str]) -> bool:
+    """Whether a sidecar from before E3D High Flow refused it (#4152).
+
+    It answers 400 ``Invalid nozzleVolumeType "..."`` for a flow it does not
+    know.
+    """
+    return (
+        response.status_code == 400
+        and "E3D High Flow" in nozzle_volume_type
+        and "Invalid nozzleVolumeType" in response.text
+    )
+
+
 class SlicerApiError(Exception):
     """Base error from the slicer API sidecar."""
 
@@ -681,11 +694,14 @@ class SlicerApiService:
         sidecar too old to know the field slices exactly as before.
 
         ``nozzle_volume_type``: the nozzle flow per slicer extruder,
-        ``Standard`` or ``High Flow`` (#3136). Sent as the sidecar's
-        ``nozzleVolumeType`` field, which it passes to the CLI as
-        ``--nozzle-volume-type``; without it the CLI slices every extruder for
-        a Standard nozzle. ``None`` or empty sends nothing, and a sidecar too
-        old to know the field slices for Standard as before.
+        ``Standard``, ``High Flow`` or ``E3D High Flow`` (#3136, #4152). Sent
+        as the sidecar's ``nozzleVolumeType`` field, which it passes to the CLI
+        as ``--nozzle-volume-type``; without it the CLI slices every extruder
+        for a Standard nozzle. ``None`` or empty sends nothing, and a sidecar
+        too old to know the field slices for Standard as before. A sidecar that
+        knows the field but not E3D High Flow refuses it, and the slice fails
+        with a message that says so: slicing that nozzle for Standard instead
+        would give a file the start check refuses on that printer.
 
         ``hotend_rack``: the hotends of a printer with a hotend rack (H3C,
         #3987), sent as the sidecar's ``extruderNozzleCount``,
@@ -739,6 +755,11 @@ class SlicerApiService:
         # several times per minute on complex models.
         _log_slice_request(model_filename, model_bytes, plate=plate, profiles=len(filament_profile_jsons) + 2)
         response = await self._post_slice(files=files, data=data, request_id=request_id, on_progress=on_progress)
+        if nozzle_volume_type and _refused_e3d_flow(response, nozzle_volume_type):
+            raise SlicerInputError(
+                "The slicer sidecar is too old for E3D High Flow nozzles. Update the sidecar image, "
+                "or slice for another nozzle flow."
+            )
         return _handle_slice_response(response, export_3mf=export_3mf, model_size_bytes=len(model_bytes))
 
     async def remap_filaments(

@@ -494,7 +494,7 @@ export function QrAssignTargetModal({ isOpen, onClose, spoolmanMode = false }: Q
                       <option value="">{t('inventory.qrAssign.storagePick')}</option>
                       {locationOptions.map((loc) => (
                         <option key={loc.id} value={loc.id}>
-                          {loc.name}
+                          {('path' in loc && typeof loc.path === 'string' && loc.path) || loc.name}
                         </option>
                       ))}
                     </select>

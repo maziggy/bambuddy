@@ -17,8 +17,7 @@ const HOUR = 3600;
 
 const printers = [{ id: 1, name: 'Workshop X1C', model: 'X1C' }] as unknown as Printer[];
 
-// Something has to be running for a lane to forecast at all: an idle printer's
-// ASAP queue has no committed anchor to chain from, so the view drops it.
+// The usual ASAP forecast chains behind an active print.
 const running = {
   id: 100,
   printer_id: 1,
@@ -61,7 +60,7 @@ function renderTimeline(sjfEnabled: boolean) {
     <QueueTimelineView
       queueItems={queueItems}
       printers={printers}
-      printerStatuses={{ 1: { progress: 50, remaining_time: 30, state: 'RUNNING' } }}
+      printerStatuses={{ 1: { connected: true, progress: 50, remaining_time: 30, state: 'RUNNING' } }}
       sjfEnabled={sjfEnabled}
       onItemClick={() => {}}
       t={(key: string) => key}
@@ -104,7 +103,7 @@ describe('QueueTimelineView job ordering', () => {
           pending(2, 'Long job', 2, 2 * HOUR, { been_jumped: true }),
         ]}
         printers={printers}
-        printerStatuses={{ 1: { progress: 50, remaining_time: 30, state: 'RUNNING' } }}
+        printerStatuses={{ 1: { connected: true, progress: 50, remaining_time: 30, state: 'RUNNING' } }}
         sjfEnabled
         onItemClick={() => {}}
         t={(key: string) => key}
@@ -126,7 +125,7 @@ describe('QueueTimelineView and the scheduler waiting reasons (#3074)', () => {
       <QueueTimelineView
         queueItems={items}
         printers={printers}
-        printerStatuses={{ 1: { progress: 50, remaining_time: 30, state: 'RUNNING' } }}
+        printerStatuses={{ 1: { connected: true, progress: 50, remaining_time: 30, state: 'RUNNING' } }}
         sjfEnabled={false}
         onItemClick={() => {}}
         t={(key: string) => key}
@@ -152,16 +151,16 @@ describe('QueueTimelineView and the scheduler waiting reasons (#3074)', () => {
     // These do not start on their own, so a bar would be a promise the queue
     // cannot keep.
     for (const reason of [
-      'Waiting for plate confirmation: X1C-01',
       'Offline, no Auto On smart plug: X1C-01',
       'Waiting on Enclosure Door',
       'Waiting for filament: X1C-01 (needs PETG)',
+      'Waiting for plate confirmation: X1C-01 | Waiting for filament: X1C-01 (needs PETG)',
     ]) {
       const { unmount } = render(
         <QueueTimelineView
           queueItems={[running, pending(1, 'Long job', 1, 2 * HOUR, { waiting_reason: reason })]}
           printers={printers}
-          printerStatuses={{ 1: { progress: 50, remaining_time: 30, state: 'RUNNING' } }}
+          printerStatuses={{ 1: { connected: true, progress: 50, remaining_time: 30, state: 'RUNNING' } }}
           sjfEnabled={false}
           onItemClick={() => {}}
           t={(key: string) => key}
@@ -170,6 +169,263 @@ describe('QueueTimelineView and the scheduler waiting reasons (#3074)', () => {
       expect(barsLeftToRight()).toEqual(['Running now']);
       unmount();
     }
+  });
+});
+
+describe('QueueTimelineView plate clearance (#4104)', () => {
+  const NOW = new Date('2026-12-26T13:15:00Z');
+  const DAY_MS = 24 * HOUR * 1000;
+  const rangeStartMs = Math.floor(NOW.getTime() / (2 * HOUR * 1000)) * (2 * HOUR * 1000);
+  const nowPct = ((NOW.getTime() - rangeStartMs) / DAY_MS) * 100;
+  const waiting = 'Waiting for plate confirmation: X1C-01';
+  const label = 'queue.timeline.waitingForPlateConfirmation';
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function renderItems(
+    items: PrintQueueItem[],
+    { sjfEnabled = false, printerList = printers, statuses = { 1: { connected: true, state: 'IDLE' } } }: {
+      sjfEnabled?: boolean;
+      printerList?: Printer[];
+      statuses?: Parameters<typeof QueueTimelineView>[0]['printerStatuses'];
+    } = {},
+  ) {
+    return render(
+      <QueueTimelineView
+        queueItems={items}
+        printers={printerList}
+        printerStatuses={statuses}
+        sjfEnabled={sjfEnabled}
+        onItemClick={() => {}}
+        t={(key: string) => key}
+      />,
+    );
+  }
+
+  function startPct(name: string): number {
+    return parseFloat(screen.getByText(name).closest('button')!.style.left);
+  }
+
+  it.each(['IDLE', 'FINISH', 'FAILED'])('starts the chain at now and labels the connected %s printer', state => {
+    renderItems([
+      pending(1, 'First job', 1, 2 * HOUR, { waiting_reason: waiting }),
+      pending(2, 'Second job', 2, HOUR, { waiting_reason: 'Busy: X1C-01' }),
+      pending(3, 'Third job', 3, HOUR, { waiting_reason: waiting }),
+    ], { statuses: { 1: { connected: true, state } } });
+    expect(barsLeftToRight()).toEqual(['First job', 'Second job', 'Third job']);
+    expect(startPct('First job')).toBeCloseTo(nowPct);
+    expect(startPct('Second job')).toBeCloseTo(nowPct + 2 / 24 * 100);
+    expect(startPct('Third job')).toBeCloseTo(nowPct + 3 / 24 * 100);
+    expect(screen.getByText(label)).toBeInTheDocument();
+  });
+
+  it('accepts a pinned job with busy and plate-confirmation clauses', () => {
+    renderItems([pending(1, 'Mixed job', 1, HOUR, {
+      waiting_reason: `Busy: X1C-01 | ${waiting}`,
+    })]);
+    expect(startPct('Mixed job')).toBeCloseTo(nowPct);
+    expect(screen.getByText(label)).toBeInTheDocument();
+  });
+
+  it('does not show a plate-confirmation label or change the anchor for an active print', () => {
+    renderItems([
+      { ...running, started_at: new Date(NOW.getTime() - 30 * 60 * 1000).toISOString() },
+      pending(1, 'Next job', 1, HOUR, { waiting_reason: waiting }),
+    ], { statuses: { 1: { connected: true, progress: 50, remaining_time: 30, state: 'RUNNING' } } });
+    expect(barsLeftToRight()).toEqual(['Running now', 'Next job']);
+    expect(startPct('Next job')).toBeCloseTo(nowPct + 0.5 / 24 * 100);
+    expect(screen.queryByText(label)).not.toBeInTheDocument();
+  });
+
+  it.each(['RUNNING', 'PAUSE', 'PREPARE', 'SLICING'])('chains behind a %s print started outside the queue', state => {
+    renderItems([
+      pending(1, 'First job', 1, HOUR, { waiting_reason: waiting }),
+      pending(2, 'Second job', 2, HOUR, { waiting_reason: waiting }),
+    ], { statuses: { 1: { connected: true, state, remaining_time: 30 } } });
+    // The external print has no queue row to render, only a live ETA.
+    expect(barsLeftToRight()).toEqual(['First job', 'Second job']);
+    expect(startPct('First job')).toBeCloseTo(nowPct + 0.5 / 24 * 100);
+    expect(startPct('Second job')).toBeCloseTo(nowPct + 1.5 / 24 * 100);
+    expect(screen.getByText(label)).toBeInTheDocument();
+  });
+
+  it.each(['IDLE', 'RUNNING'])('does not forecast an offline printer with stale %s telemetry', state => {
+    renderItems([
+      pending(1, 'Scheduled job', 1, HOUR, {
+        scheduled_time: new Date(NOW.getTime() + HOUR * 1000).toISOString(),
+      }),
+      pending(2, 'Plate job', 2, HOUR, { waiting_reason: waiting }),
+    ], { statuses: { 1: { connected: false, state, remaining_time: 30 } } });
+    expect(screen.queryByText('Scheduled job')).not.toBeInTheDocument();
+    expect(screen.queryByText('Plate job')).not.toBeInTheDocument();
+    expect(screen.queryByText(label)).not.toBeInTheDocument();
+  });
+
+  it('does not forecast a connected printer in INIT', () => {
+    renderItems([
+      pending(1, 'Scheduled job', 1, HOUR, {
+        scheduled_time: new Date(NOW.getTime() + HOUR * 1000).toISOString(),
+      }),
+      pending(2, 'Plate job', 2, HOUR, { waiting_reason: waiting }),
+    ], { statuses: { 1: { connected: true, state: 'INIT', remaining_time: 30 } } });
+    expect(screen.queryByText('Scheduled job')).not.toBeInTheDocument();
+    expect(screen.queryByText('Plate job')).not.toBeInTheDocument();
+    expect(screen.queryByText(label)).not.toBeInTheDocument();
+  });
+
+  it('waits for live printer status rather than assuming it is idle', () => {
+    renderItems([pending(1, 'Plate job', 1, HOUR, { waiting_reason: waiting })], { statuses: {} });
+    expect(screen.queryByText('Plate job')).not.toBeInTheDocument();
+    expect(screen.queryByText(label)).not.toBeInTheDocument();
+  });
+
+  it('does not forecast from now when an external print has no remaining time', () => {
+    renderItems([pending(1, 'Plate job', 1, HOUR, { waiting_reason: waiting })], {
+      statuses: { 1: { connected: true, state: 'RUNNING', remaining_time: 0 } },
+    });
+    expect(screen.queryByText('Plate job')).not.toBeInTheDocument();
+  });
+
+  it('skips a future scheduled job until it is due in a plate-waiting lane', () => {
+    renderItems([
+      pending(1, 'Scheduled first in queue', 1, HOUR, {
+        scheduled_time: new Date(NOW.getTime() + 2 * HOUR * 1000).toISOString(),
+      }),
+      pending(2, 'First plate job', 2, 2 * HOUR, { waiting_reason: waiting }),
+      pending(3, 'Second plate job', 3, HOUR, { waiting_reason: waiting }),
+    ]);
+    // Once the first ready job ends, the scheduled job is due and has priority.
+    expect(barsLeftToRight()).toEqual(['First plate job', 'Scheduled first in queue', 'Second plate job']);
+    expect(startPct('First plate job')).toBeCloseTo(nowPct);
+    expect(startPct('Scheduled first in queue')).toBeCloseTo(nowPct + 2 / 24 * 100);
+    expect(startPct('Second plate job')).toBeCloseTo(nowPct + 3 / 24 * 100);
+    expect(screen.getByText(label)).toBeInTheDocument();
+  });
+
+  // #4173: the same rule while the printer is still printing.
+  const printingStatus = { 1: { connected: true, progress: 50, remaining_time: 30, state: 'RUNNING' } };
+  const runningNow = () => ({ ...running, started_at: new Date(NOW.getTime() - 30 * 60 * 1000).toISOString() });
+
+  it('puts a ready job before a later scheduled one behind a running print (#4173)', () => {
+    renderItems([
+      runningNow(),
+      pending(1, 'AeroPod', 1, 84 * 60, { scheduled_time: new Date(NOW.getTime() + 4 * HOUR * 1000).toISOString() }),
+      pending(2, 'Apex', 2, 57 * 60),
+    ], { statuses: printingStatus });
+    expect(barsLeftToRight()).toEqual(['Running now', 'Apex', 'AeroPod']);
+    // Apex right after the running print's 30 minutes, AeroPod at its time.
+    expect(startPct('Apex')).toBeCloseTo(nowPct + 0.5 / 24 * 100);
+    expect(startPct('AeroPod')).toBeCloseTo(nowPct + 4 / 24 * 100);
+  });
+
+  it('keeps a scheduled job first once it is due behind a running print (#4173)', () => {
+    renderItems([
+      runningNow(),
+      pending(1, 'Due job', 1, HOUR, { scheduled_time: new Date(NOW.getTime() + 15 * 60 * 1000).toISOString() }),
+      pending(2, 'Ready job', 2, HOUR),
+    ], { statuses: printingStatus });
+    expect(barsLeftToRight()).toEqual(['Running now', 'Due job', 'Ready job']);
+    expect(startPct('Due job')).toBeCloseTo(nowPct + 0.5 / 24 * 100);
+  });
+
+  it('waits for the earliest scheduled job behind a running print when none is ready (#4173)', () => {
+    renderItems([
+      runningNow(),
+      pending(1, 'Later', 1, HOUR, { scheduled_time: new Date(NOW.getTime() + 5 * HOUR * 1000).toISOString() }),
+      pending(2, 'Earlier', 2, HOUR, { scheduled_time: new Date(NOW.getTime() + 2 * HOUR * 1000).toISOString() }),
+    ], { statuses: printingStatus });
+    expect(barsLeftToRight()).toEqual(['Running now', 'Earlier', 'Later']);
+    expect(startPct('Earlier')).toBeCloseTo(nowPct + 2 / 24 * 100);
+    expect(startPct('Later')).toBeCloseTo(nowPct + 5 / 24 * 100);
+  });
+
+  it('starts with the earliest scheduled job when none is ready', () => {
+    renderItems([
+      pending(1, 'Later scheduled job', 1, HOUR, {
+        waiting_reason: waiting,
+        scheduled_time: new Date(NOW.getTime() + 4 * HOUR * 1000).toISOString(),
+      }),
+      pending(2, 'Earlier scheduled job', 2, HOUR, {
+        waiting_reason: waiting,
+        scheduled_time: new Date(NOW.getTime() + 2 * HOUR * 1000).toISOString(),
+      }),
+    ]);
+    expect(barsLeftToRight()).toEqual(['Earlier scheduled job', 'Later scheduled job']);
+    expect(startPct('Earlier scheduled job')).toBeCloseTo(nowPct + 2 / 24 * 100);
+    expect(startPct('Later scheduled job')).toBeCloseTo(nowPct + 4 / 24 * 100);
+    expect(screen.getByText(label)).toBeInTheDocument();
+  });
+
+  it('forecasts independently for two printers waiting for their plates', () => {
+    renderItems([
+      pending(1, 'Printer one job', 1, HOUR, { waiting_reason: waiting }),
+      pending(2, 'Printer two job', 2, HOUR, { printer_id: 2, waiting_reason: 'Waiting for plate confirmation: X1C-02' }),
+    ], {
+      printerList: [...printers, { ...printers[0], id: 2, name: 'Workshop X1C 2' }],
+      statuses: { 1: { connected: true, state: 'FINISH' }, 2: { connected: true, state: 'IDLE' } },
+    });
+    expect(startPct('Printer one job')).toBeCloseTo(nowPct);
+    expect(startPct('Printer two job')).toBeCloseTo(nowPct);
+    expect(screen.getAllByText(label)).toHaveLength(2);
+  });
+
+  it('does not extend the exception to model-based or unassigned jobs', () => {
+    const scheduled_time = new Date(NOW.getTime() + HOUR * 1000).toISOString();
+    renderItems([
+      pending(1, 'Any X1C plate job', 1, HOUR, { printer_id: null, target_model: 'X1C', waiting_reason: waiting, scheduled_time }),
+      pending(2, 'Unassigned plate job', 2, HOUR, { printer_id: null, waiting_reason: waiting, scheduled_time }),
+      pending(3, 'Any X1C scheduled job', 3, HOUR, { printer_id: null, target_model: 'X1C', scheduled_time }),
+    ]);
+    expect(barsLeftToRight()).toEqual(['Any X1C scheduled job']);
+    expect(startPct('Any X1C scheduled job')).toBeCloseTo(nowPct + 1 / 24 * 100);
+    expect(screen.queryByText(label)).not.toBeInTheDocument();
+  });
+
+  it.each([null, 'Busy: X1C-01'])('keeps an idle ASAP queue without plate confirmation off the timeline (%s)', reason => {
+    renderItems([pending(1, 'Idle ASAP job', 1, HOUR, { waiting_reason: reason })]);
+    expect(screen.queryByText('Idle ASAP job')).not.toBeInTheDocument();
+    expect(screen.queryByText(label)).not.toBeInTheDocument();
+  });
+
+  it('keeps manually staged jobs off the plate-conditional forecast', () => {
+    renderItems([
+      pending(1, 'First job', 1, HOUR, { waiting_reason: waiting }),
+      pending(2, 'Manual job', 2, HOUR, { waiting_reason: waiting, manual_start: true }),
+    ]);
+    expect(barsLeftToRight()).toEqual(['First job']);
+  });
+
+  it('respects explicit scheduled times even while awaiting plate confirmation', () => {
+    renderItems([
+      pending(1, 'Scheduled job', 1, HOUR, {
+        waiting_reason: waiting,
+        scheduled_time: new Date(NOW.getTime() + 2 * HOUR * 1000).toISOString(),
+      }),
+      pending(2, 'Later job', 2, HOUR, {
+        waiting_reason: waiting,
+        scheduled_time: new Date(NOW.getTime() + 4 * HOUR * 1000).toISOString(),
+      }),
+    ]);
+    expect(startPct('Scheduled job')).toBeCloseTo(nowPct + 2 / 24 * 100);
+    expect(startPct('Later job')).toBeCloseTo(nowPct + 4 / 24 * 100);
+    expect(screen.getByText(label)).toBeInTheDocument();
+  });
+
+  it('keeps shortest-first and the starvation guard in the plate-conditional chain', () => {
+    renderItems([
+      pending(1, 'Medium job', 1, HOUR, { waiting_reason: waiting }),
+      pending(2, 'Short job', 2, HOUR / 2, { waiting_reason: waiting }),
+      pending(3, 'Jumped job', 3, 2 * HOUR, { waiting_reason: waiting, been_jumped: true }),
+    ], { sjfEnabled: true });
+    expect(barsLeftToRight()).toEqual(['Jumped job', 'Short job', 'Medium job']);
+    expect(startPct('Jumped job')).toBeCloseTo(nowPct);
   });
 });
 
@@ -204,7 +460,7 @@ describe('QueueTimelineView short jobs and zoom (#3796)', () => {
       <QueueTimelineView
         queueItems={items}
         printers={printers}
-        printerStatuses={{ 1: { progress: 50, remaining_time: remainingMinutes, state: 'RUNNING' } }}
+        printerStatuses={{ 1: { connected: true, progress: 50, remaining_time: remainingMinutes, state: 'RUNNING' } }}
         sjfEnabled={false}
         onItemClick={() => {}}
         t={(key: string, options?: Record<string, unknown>) => {

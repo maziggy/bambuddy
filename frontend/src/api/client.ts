@@ -432,6 +432,18 @@ export interface OverlayStatus {
 
 // Printer types
 
+/** A filament loaded on some printer of a model (`GET /printers/available-filaments`). */
+export interface AvailableFilament {
+  type: string;
+  color: string;
+  tray_info_idx: string;
+  tray_sub_brands: string;
+  extruder_id: number | null;
+  /** Colour name of the inventory spool assigned to the tray; null without one,
+   *  and always with Spoolman (#4093). */
+  color_name?: string | null;
+}
+
 // Built-in inventory entries offered as filament overrides (#3590).
 /** One inventory entry (type + colour + variant). */
 export interface InventoryFilament {
@@ -525,12 +537,15 @@ export interface Printer {
   external_camera_enabled: boolean;
   external_camera_snapshot_url: string | null;  // optional single-frame override (#1177)
   camera_rotation: number;  // 0, 90, 180, 270 degrees
+  detection_camera?: LiveviewCamera | null;  // the camera failure detection reads; null = chamber (#3870)
+  detection_camera_at_print_start?: boolean;  // keep that camera live during prints: at start, and after a minute unwatched (#3870)
   camera_light_auto: boolean;  // picked for the chamber light when camera_light_mode is 'selected' (#1655)
   plate_capacity: number | null;  // plates the plate changer holds; null = no counting (#3575)
   plate_changer_show_count: boolean;  // show the plate count on the printer card (#3575)
   plates_remaining: number | null;  // plates left before a refill / bin emptying is due (#3575)
   plate_detection_enabled: boolean;  // Check plate before print
-  plate_detection_roi?: PlateDetectionROI;  // ROI for plate detection
+  plate_detection_roi?: PlateDetectionROI;  // ROI for plate detection (the chamber camera's on a two-camera printer)
+  plate_detection_roi_birdseye?: PlateDetectionROI | null;  // the BirdsEye camera's own area (#3870)
   wear_cost_per_hour: number | null;  // Wear cost per printing hour (#694)
   abrasive_wear_cost_per_hour: number | null;  // Wear cost per printing hour for abrasive filament, null = the normal rate (#3911)
   dispatch_priority: number | null;  // Place in the pick order of any-model jobs, lowest first (#2915)
@@ -802,6 +817,9 @@ export interface AirPurifierStatus {
   filter_used_percent: number | null;
 }
 
+/** A camera that can feed a printer's live view (#3870). */
+export type LiveviewCamera = 'chamber' | 'birdseye';
+
 export interface PrinterStatus {
   id: number;
   name: string;
@@ -839,6 +857,8 @@ export interface PrinterStatus {
   store_to_sdcard: boolean;  // Store sent files on SD card
   timelapse: boolean;  // Timelapse recording active
   ipcam: boolean;  // Live view enabled
+  cameras?: LiveviewCamera[];  // live-view cameras the printer reports, chamber first; ['chamber'] for one, [] for no report yet (#3870)
+  active_camera?: LiveviewCamera | null;  // the one feeding the live view now (#3870)
   wifi_signal: number | null;  // WiFi signal strength in dBm
   wired_network: boolean;  // Ethernet connection detected
   door_open: boolean;  // Enclosure door open (models with a door sensor: X1/X1C/X1E/X2D/P2S/H2*)
@@ -982,12 +1002,15 @@ export interface PrinterCreate {
   external_camera_enabled?: boolean;
   external_camera_snapshot_url?: string | null;
   camera_rotation?: number;
+  detection_camera?: LiveviewCamera | null;
+  detection_camera_at_print_start?: boolean;
   camera_light_auto?: boolean;
   plate_capacity?: number | null;
   plates_remaining?: number | null;
   plate_changer_show_count?: boolean;
   plate_detection_enabled?: boolean;
   plate_detection_roi?: PlateDetectionROI;
+  plate_detection_roi_birdseye?: PlateDetectionROI | null;  // #3870, null clears it
   wear_cost_per_hour?: number | null;
   abrasive_wear_cost_per_hour?: number | null;
   dispatch_priority?: number | null;
@@ -1015,6 +1038,7 @@ export interface PlateDetectionResult {
   reference_count?: number;
   max_references?: number;
   roi?: PlateDetectionROI;
+  camera?: LiveviewCamera | null;  // whose references and area the check used; null for one camera (#3870)
 }
 
 export interface PlateDetectionStatus {
@@ -1023,11 +1047,13 @@ export interface PlateDetectionStatus {
   reference_count: number;
   max_references: number;
   message: string;
+  camera?: LiveviewCamera | null;  // the camera the plate check uses; null for one camera (#3870)
 }
 
 export interface CalibrationResult {
   success: boolean;
   message: string;
+  camera?: LiveviewCamera | null;  // the camera the reference was taken from (#3870)
 }
 
 export interface PlateReference {
@@ -1036,6 +1062,7 @@ export interface PlateReference {
   timestamp: string;
   has_image: boolean;
   thumbnail_url: string;
+  camera?: LiveviewCamera | null;  // untagged = chamber (#3870)
 }
 
 // Archive types
@@ -2218,6 +2245,12 @@ export interface StorageLocation {
   id: number;
   name: string;
   identifier: string | null;
+  /** Spool slots the location holds; null = no limit set. */
+  max_spools: number | null;
+  /** The location this one sits in; null = top level (#4164). */
+  parent_id: number | null;
+  /** "Garage / Rack 1 / Shelf 2"; the name alone for a top-level location. */
+  path: string;
   spool_count: number;
   created_at: string;
   updated_at: string;
@@ -2400,7 +2433,7 @@ export interface SliceRequest {
   copies?: number;
   // One flow per slicer extruder (#3136); omitted, the backend reads it from
   // the printers, and slices for Standard when none says.
-  nozzle_volume_type?: ('Standard' | 'High Flow')[];
+  nozzle_volume_type?: ('Standard' | 'High Flow' | 'E3D High Flow')[];
   // Dual-nozzle printers (#3814): the side each filament prints from, one per
   // filament_presets entry: 1 left, 2 right, 0 Bambuddy picks. Omitted, it
   // picks every one.
@@ -4178,7 +4211,8 @@ export interface ObicoDetectionEvent {
 export interface ObicoStatus {
   is_running: boolean;
   last_error: string | null;
-  per_printer: Record<string, { class: string; frame_count: number; score: number }>;
+  // error_code 'camera_not_live': paused while the other camera is live (#3870)
+  per_printer: Record<string, { class: string; frame_count: number; score: number; error?: string | null; error_code?: string | null }>;
   thresholds: { low: number; high: number; pause?: number };
   history: ObicoDetectionEvent[];
   enabled: boolean;
@@ -4194,7 +4228,8 @@ export interface ObicoPrinterStatus {
   enabled: boolean;
   // null = all printers are monitored
   monitored_printers: number[] | null;
-  per_printer: Record<string, { class: string; frame_count: number; score: number }>;
+  // error_code 'camera_not_live': paused while the other camera is live (#3870)
+  per_printer: Record<string, { class: string; frame_count: number; score: number; error?: string | null; error_code?: string | null }>;
   // null = no error, or the viewer lacks settings:read (error strings can embed config URLs)
   last_error: string | null;
 }
@@ -6153,7 +6188,7 @@ export const api = {
   getAvailableFilaments: (model: string, location?: string) => {
     const params = new URLSearchParams({ model });
     if (location) params.set('location', location);
-    return request<Array<{ type: string; color: string; tray_info_idx: string; tray_sub_brands: string; extruder_id: number | null }>>(`/printers/available-filaments?${params}`);
+    return request<AvailableFilament[]>(`/printers/available-filaments?${params}`);
   },
   // Built-in inventory grouped by type + colour (+ variant) for the override picker (#3590).
   getInventoryFilaments: () => request<InventoryFilamentsResponse>('/printers/inventory-filaments'),
@@ -6295,6 +6330,12 @@ export const api = {
   // Chamber Light Control
   setChamberLight: (printerId: number, on: boolean) =>
     request<{ success: boolean; message: string }>(`/printers/${printerId}/chamber-light?on=${on}`, {
+      method: 'POST',
+    }),
+
+  // Live-view camera (#3870): answers once the printer confirms the switch.
+  setLiveviewCamera: (printerId: number, camera: LiveviewCamera) =>
+    request<{ active_camera: LiveviewCamera }>(`/printers/${printerId}/camera/liveview?camera=${camera}`, {
       method: 'POST',
     }),
 
@@ -8321,9 +8362,9 @@ export const api = {
   },
   getLocations: () =>
     request<StorageLocation[]>('/inventory/locations'),
-  createLocation: (data: { name: string; identifier?: string | null }) =>
+  createLocation: (data: { name: string; identifier?: string | null; max_spools?: number | null; parent_id?: number | null }) =>
     request<StorageLocation>('/inventory/locations', { method: 'POST', body: JSON.stringify(data) }),
-  updateLocation: (id: number, data: { name?: string; identifier?: string | null }) =>
+  updateLocation: (id: number, data: { name?: string; identifier?: string | null; max_spools?: number | null; parent_id?: number | null }) =>
     request<StorageLocation>(`/inventory/locations/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   deleteLocation: (id: number) =>
     request<{ status: string }>(`/inventory/locations/${id}`, { method: 'DELETE' }),
@@ -8524,6 +8565,8 @@ export const api = {
       spoolman_spool_id: number;
       ams_label: string | null;
       printer_model?: string | null;
+      pending_config: boolean;  // Not sent yet, the printer was offline (#3771)
+      assigned_at: string;
     }>>(
       printerId !== undefined
         ? `/spoolman/inventory/slot-assignments/all?printer_id=${printerId}`

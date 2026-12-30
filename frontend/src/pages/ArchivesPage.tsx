@@ -75,6 +75,7 @@ import { formatDateTime, formatDateOnly, parseUTCDate, type TimeFormat, formatDu
 import { getCurrencySymbol } from '../utils/currency';
 import { getBedTypeInfo } from '../utils/bedType';
 import { splitFilamentTypes } from '../utils/filamentTypes';
+import { archiveMatchesWords, archiveSearchWords } from '../utils/archiveSearch';
 import { invalidateArchiveAndProjectViews } from '../utils/projectQueries';
 import { assignableProjects } from '../utils/projectTree';
 import { verdictSourceKey } from '../utils/verdictSource';
@@ -3916,6 +3917,7 @@ export function ArchivesPage() {
     archives?.flatMap(a => a.tags?.split(',').map(t => t.trim()) || []).filter(Boolean) || []
   )].sort();
 
+  const searchWords = archiveSearchWords(search);
   const filteredArchives = archives
     ?.filter((a) => {
       // Collection filter
@@ -3953,7 +3955,7 @@ export function ArchivesPage() {
       }
 
       // Search filter
-      const matchesSearch = (a.print_name || a.filename).toLowerCase().includes(search.toLowerCase());
+      const matchesSearch = archiveMatchesWords(a, searchWords);
 
       // Material filter
       const matchesMaterial = !filterMaterial ||

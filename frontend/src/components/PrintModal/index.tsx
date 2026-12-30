@@ -819,32 +819,31 @@ export function PrintModal({
       : [],
   });
   const crossModelFilaments = useMemo(() => {
-    const seen = new Set<string>();
-    const merged: NonNullable<typeof availableFilaments> = [];
+    const merged = new Map<string, NonNullable<typeof availableFilaments>[number]>();
     for (const query of candidateFilamentQueries) {
       for (const filament of query.data ?? []) {
-        // Same type+colour loaded on two models is one choice, not two.
+        // Same type+colour loaded on two models is one choice, not two. It takes
+        // the first assigned spool's name, as the list of one model does (#4093).
         const key = `${filament.type}|${filament.color}|${filament.tray_info_idx}`;
-        if (!seen.has(key)) {
-          seen.add(key);
-          merged.push(filament);
-        }
+        const known = merged.get(key);
+        if (!known) merged.set(key, filament);
+        else if (!known.color_name && filament.color_name) merged.set(key, { ...known, color_name: filament.color_name });
       }
     }
-    return merged;
+    return [...merged.values()];
   }, [candidateFilamentQueries]);
 
   const effectiveAvailableFilaments = isCrossModel ? crossModelFilaments : availableFilaments;
 
-  // Built-in inventory, offered next to the loaded filaments as override choices
-  // with a stock hint (#3590). Only while the install-wide setting is on: off
-  // (the default) the dialog is as before, with no request and loaded rows only.
-  // Spoolman mode answers inventory_available=false and the picker then shows
-  // "Loaded now" only. The list is the inventory's stock, so the route also
-  // asks for inventory:read: without it nothing is requested or offered.
-  const spoolmanMode = !!settings?.spoolman_enabled;
+  // The inventory, offered next to the loaded filaments as override choices
+  // with a stock hint (#3590), built-in or Spoolman (#4170). Only while the
+  // install-wide setting is on: off (the default) the dialog is as before, with
+  // no request and loaded rows only. An unreachable Spoolman answers
+  // inventory_available=false and the picker then shows "Loaded now" only. The
+  // list is the inventory's stock, so the route also asks for inventory:read:
+  // without it nothing is requested or offered.
   const canReadInventory = hasPermission('inventory:read');
-  const inventoryEnabled = !!settings?.filament_override_inventory && !spoolmanMode && canReadInventory;
+  const inventoryEnabled = !!settings?.filament_override_inventory && canReadInventory;
   const { data: inventoryFilamentsData } = useQuery({
     queryKey: ['inventory-filaments'],
     queryFn: () => api.getInventoryFilaments(),
@@ -2649,10 +2648,10 @@ export function PrintModal({
     && (isCrossModel || !!targetModel)
     && (((effectiveAvailableFilaments?.length ?? 0) > 0) || (inventoryEnabled && inventoryFilaments.length > 0));
 
-  // Only once the settings are known: before that the box would flash unchecked and enabled
-  // (and show up for a Spoolman install). Not for a user who may not read the
-  // inventory: the box would offer colours the dialog cannot list for them.
-  const inventoryOption = !settings || spoolmanMode || !canReadInventory
+  // Only once the settings are known: before that the box would flash unchecked and enabled.
+  // Not for a user who may not read the inventory: the box would offer colours
+  // the dialog cannot list for them.
+  const inventoryOption = !settings || !canReadInventory
     ? undefined
     : {
         checked: inventoryEnabled,

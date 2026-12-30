@@ -93,8 +93,9 @@ describe('SettingsPage: Panda Breath', () => {
 
     await user.click(screen.getByRole('checkbox', { name: 'BIQU Panda Breath' }));
 
-    await waitFor(() => expect(saves.length).toBeGreaterThan(0), { timeout: 3000 });
-    expect(saves.at(-1)).toMatchObject({ panda_breath_enabled: true });
+    // Wait for the save with the switch on: under load an earlier auto-save
+    // with the loaded values can land first.
+    await waitFor(() => expect(saves.at(-1)).toMatchObject({ panda_breath_enabled: true }), { timeout: 3000 });
   });
 
   it('lists each heater with the printer it is bound to', async () => {

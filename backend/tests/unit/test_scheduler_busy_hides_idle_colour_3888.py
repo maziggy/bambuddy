@@ -27,7 +27,6 @@ from backend.app.services.print_scheduler import (
     _NO_STOCK_SUFFIX,
     PrintScheduler,
     _refused_upload_hold_reason,
-    _what_wait_asks,
 )
 from backend.app.services.queue_todo import KIND_LOAD_FILAMENT, TodoFilament, TodoJob, build_todo
 from backend.tests.unit.test_scheduler_loaded_filament_first_3587 import (
@@ -703,10 +702,9 @@ class TestTakingTurns:
                     ctx, scheduler, waiting=waiting, idle=lambda pid, i=idle_one: pid == i, extra_patches=[_trays()]
                 )
 
-        # Another ask than the last one is news after a pass in which every printer was
-        # busy: both, X1C-3's red alone, both, and both again after X1C-3's turn.
+        # Both, and both again after each turn of X1C-3, whose red alone was told already (#3967).
         told = [c.kwargs["waiting_reason"] for c in waiting.await_args_list]
-        assert len(told) == 4, told
+        assert len(told) == 3, told
 
     @pytest.mark.asyncio
     async def test_the_same_colour_for_another_model_is_told_too(self, ctx):
@@ -820,40 +818,3 @@ class TestTakingTurns:
             wait,
         ]
         out_of_stock.assert_awaited_once()
-
-    @pytest.mark.asyncio
-    async def test_what_was_told_is_forgotten_with_the_job(self, ctx):
-        await _set(ctx, "queue_loaded_filament_first", "false")
-        gone = await _add_item(ctx, filament_overrides=json.dumps([RED]), position=1)
-        kept = await _add_item(ctx, filament_overrides=json.dumps([RED]), position=2)
-        scheduler = PrintScheduler()
-        await _run(ctx, scheduler, idle=lambda pid: pid != 1, extra_patches=[_trays()])
-        assert set(scheduler._waiting_told) == {gone, kept}
-
-        async with ctx.session_maker() as db:
-            await db.execute(update(PrintQueueItem).where(PrintQueueItem.id == gone).values(status="cancelled"))
-            await db.commit()
-        await _run(ctx, scheduler, idle=lambda pid: pid != 1, extra_patches=[_trays()])
-
-        assert set(scheduler._waiting_told) == {kept}
-
-    def test_the_ask_leaves_out_printer_names_and_busy_parts(self):
-        def asks(reason, *others):
-            return _what_wait_asks([("X1C", reason), *others])
-
-        two = "Waiting for filament: X1C-2 (needs PLA (Red)) | Busy: X1C-1"
-        three = "Waiting for filament: X1C-3 (needs PLA (Red)) | Busy: X1C-1, X1C-2"
-        both = "Waiting for filament: X1C-3 (needs PLA (Red)); X1C-2 (needs PLA (Red))"
-        assert asks(two) == asks(three) == asks(both)
-        assert asks(two) != asks(two.replace("Red", "Blue"))
-        assert asks(two) != asks(f"{two} | Offline, no Auto On smart plug: X1C-4")
-        # A short spool's grams change while other jobs print from it.
-        short = "Waiting for filament: X1C-1: PLA in A1 (40 g left, needs 120 g)"
-        assert asks(short) == asks(short.replace("40 g left", "12 g left")) == asks(short.replace("40 g left, ", ""))
-        assert asks(short) != asks(short.replace("A1", "A2"))
-        # Another model that is only busy changes nothing; one that asks for something does.
-        assert asks(two, ("P1S", "Busy: P1S-4")) == asks(three, ("P1S", "Busy: P1S-5")) == asks(two)
-        assert asks(two, ("P1S", "Waiting for filament: P1S-4 (needs PLA (Red))")) != asks(two)
-        # Other asks are told as before.
-        assert asks("Offline, no Auto On smart plug: X1C-1") is None
-        assert asks("Busy: X1C-1", ("P1S", "Busy: P1S-4")) is None

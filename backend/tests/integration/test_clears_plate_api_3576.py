@@ -714,7 +714,14 @@ async def dispatch_case(tmp_path):
         await engine.dispose()
 
 
-async def _dispatch(case, item_fields: dict, archive_fields: dict | None = None, *, via_library: bool = False) -> bool:
+async def _dispatch(
+    case,
+    item_fields: dict,
+    archive_fields: dict | None = None,
+    *,
+    via_library: bool = False,
+    read: str = "clears_plate",
+) -> bool:
     """Run ``_start_print`` for one item and return the archive's stored flag afterwards."""
     scheduler = PrintScheduler()
     async with case.session_maker() as db:
@@ -764,7 +771,7 @@ async def _dispatch(case, item_fields: dict, archive_fields: dict | None = None,
             await scheduler._start_print(db, item)
 
     async with case.session_maker() as fresh:
-        return (await fresh.get(PrintArchive, case.ids.archive_id)).clears_plate
+        return getattr(await fresh.get(PrintArchive, case.ids.archive_id), read)
 
 
 class TestDispatchCopiesTheFlag:

@@ -556,6 +556,27 @@ class TestFilamentDeficitBackupAware:
         assert deficit == []
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("external_only", [False, True])
+    async def test_an_external_spool_only_job_has_no_backup(self, db_session, printer_factory, tmp_path, external_only):
+        """The same material in the AMS is not there for such a job (#4128)."""
+        printer = await printer_factory(model="X1C")
+        archive = await _setup_archive_3mf(
+            db_session, tmp_path, [{"id": "1", "type": "PLA", "color": "#000000", "used_g": "200.0"}]
+        )
+        short = await _spool(db_session, label_weight=1000, weight_used=990.0, slicer_filament="GFA00")
+        peer = await _spool(db_session, label_weight=1000, weight_used=500.0, slicer_filament="GFA00")
+        await _assign(db_session, printer_id=printer.id, spool_id=short.id, ams_id=0, tray_id=0)
+        await _assign(db_session, printer_id=printer.id, spool_id=peer.id, ams_id=1, tray_id=0)
+        item = await _queue_item(db_session, printer_id=printer.id, archive=archive, ams_mapping=[0])
+        item.external_spool_only = external_only
+
+        status, model = self._patch_status(printer_id=printer.id, backup_on=True, model="X1C")
+        with patch("backend.app.services.filament_deficit.app_settings.base_dir", Path("/")), status, model:
+            deficit = await compute_deficit_for_queue_item(db_session, item)
+
+        assert [d.remaining_grams for d in deficit] == ([10.0] if external_only else [])
+
+    @pytest.mark.asyncio
     async def test_backup_on_pool_insufficient_emits_deficit(self, db_session, printer_factory, tmp_path):
         """Backup ON but the same-material pool across all slots is still
         too small for the print → deficit emitted (real shortfall)."""

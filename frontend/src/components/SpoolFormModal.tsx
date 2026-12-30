@@ -1318,6 +1318,12 @@ export function SpoolFormModal({
     queryFn: () => api.getSpools(true),
     enabled: isOpen,
   });
+  // Spoolman's spools, to offer the others of the same filament a 3DFP link (#4101).
+  const { data: spoolmanSpools } = useQuery({
+    queryKey: ['spoolman-inventory-spools'],
+    queryFn: () => api.getSpoolmanInventorySpools(true),
+    enabled: isOpen && isEditing && spoolmanMode,
+  });
   const { data: settingsForForm } = useUiSettings({ enabled: isOpen });
 
   // Backend Bambu printer-model registry, so the Printers tab can read the
@@ -1437,29 +1443,40 @@ export function SpoolFormModal({
     }
   };
 
-  // Built-in inventory only: in Spoolman the details live on a shared filament.
   const threedfpMatching =
-    isEditing && !spoolmanMode && spool ? matchingSpools(spool, allSpools ?? [], threedfpAlsoApply) : [];
+    isEditing && spool
+      ? matchingSpools(spool, (spoolmanMode ? spoolmanSpools : allSpools) ?? [], threedfpAlsoApply, spoolmanMode)
+      : [];
 
   // Give the ticked spools this one's product details and 3DFP link. What belongs
   // to a single spool (weights, note, category, location) is left out, and a
-  // preset is only filled in where a spool has none.
+  // preset is only filled in where a spool has none. In Spoolman the details are
+  // on the shared filament, so there only the preset and the link are written.
   const applyToMatchingSpools = async (data: Record<string, unknown>): Promise<boolean> => {
     const targets = threedfpMatching.filter((s) => threedfpAlsoApply.includes(s.id));
     const filamentId = threedfpFilamentIdRef.current;
     if (filamentId === null || targets.length === 0) return true;
     const { material, brand, subtype, color_name, rgba, extra_colors, effect_type } = data;
     try {
-      await api.bulkUpdateSpools(
-        targets.map((s) => s.id),
-        { material, brand, subtype, color_name, rgba, extra_colors, effect_type } as Partial<InventorySpool>,
-      );
+      if (!spoolmanMode) {
+        await api.bulkUpdateSpools(
+          targets.map((s) => s.id),
+          { material, brand, subtype, color_name, rgba, extra_colors, effect_type } as Partial<InventorySpool>,
+        );
+      }
       const withoutPreset = targets.filter((s) => !s.slicer_filament).map((s) => s.id);
       if (data.slicer_filament && withoutPreset.length > 0) {
-        await api.bulkUpdateSpools(withoutPreset, {
+        const preset = {
           slicer_filament: data.slicer_filament,
           slicer_filament_name: data.slicer_filament_name,
-        } as Partial<InventorySpool>);
+        } as Partial<InventorySpool>;
+        if (spoolmanMode) {
+          // Answers 200 with the spools that failed listed.
+          const { errors: failedSpools } = await api.bulkUpdateSpoolmanInventorySpools(withoutPreset, preset);
+          if (failedSpools.length > 0) throw new Error(`preset not saved: ${JSON.stringify(failedSpools)}`);
+        } else {
+          await api.bulkUpdateSpools(withoutPreset, preset);
+        }
       }
     } catch (err) {
       console.error('SpoolFormModal.applyToMatchingSpools failed:', err);
@@ -1469,7 +1486,7 @@ export function SpoolFormModal({
     const failed: number[] = [];
     for (const s of targets) {
       try {
-        await api.setThreedfpSpoolLink('inventory', s.id, filamentId);
+        await api.setThreedfpSpoolLink(spoolmanMode ? 'spoolman' : 'inventory', s.id, filamentId);
       } catch (err) {
         console.error(`SpoolFormModal.applyToMatchingSpools: link of spool ${s.id} failed:`, err);
         failed.push(s.id);
@@ -1871,6 +1888,7 @@ export function SpoolFormModal({
                 matching={threedfpMatching}
                 selectedMatching={threedfpAlsoApply}
                 onSelectMatching={setThreedfpAlsoApply}
+                spoolmanMode={spoolmanMode}
               />
 
               {/* Filament Info Section */}

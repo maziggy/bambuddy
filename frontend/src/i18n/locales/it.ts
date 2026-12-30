@@ -6683,6 +6683,7 @@ export default {
       linkSaveFailed: "La bobina è stata salvata, ma il suo collegamento a 3D Filament Profiles no.",
       alsoApply: "Applica anche alle bobine corrispondenti",
       alsoApplyHint: "Copia marca, materiale, sottotipo, colore e collegamento, e il profilo se la bobina non ne ha uno. Peso, nota, categoria e posizione restano invariati.",
+      alsoApplyHintSpoolman: "Imposta il collegamento, e il profilo se la bobina non ne ha uno. Tutto il resto rimane invariato.",
       alsoApplyFailed: "Questa bobina è stata salvata, ma non tutte le bobine corrispondenti sono state aggiornate. Salva di nuovo per riprovare.",
       alsoApplyLinkFailed: "Le bobine corrispondenti sono state aggiornate, ma il collegamento a 3D Filament Profiles non è stato salvato per {{spools}}. Salva di nuovo per riprovare.",
       errors: {

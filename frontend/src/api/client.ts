@@ -4716,6 +4716,8 @@ export interface InventorySpool {
   // leave the input blank, so the user doesn't round-trip the synth value
   // back to Spoolman as if it were a real user-set color_name (#1319).
   color_name_is_synthesized?: boolean;
+  // Spoolman-backed inventory only: the Spoolman filament the spool belongs to (#4101).
+  spoolman_filament_id?: number | null;
   rgba: string | null;
   // Multi-colour gradient stops (#1154): comma-separated 6/8-char hex.
   extra_colors: string | null;

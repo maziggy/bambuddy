@@ -19,10 +19,30 @@ describe('matchingSpools', () => {
       make(4, { material: 'PETG' }),
       make(5, { subtype: 'Silk' }),
       make(6, { subtype: null }),
+      make(9, { subtype: ' ' }),
       make(7, { color_name: 'Blue' }),
       make(8, { rgba: 'EE0000FF' }),
     ];
-    expect(ids(make(1), all)).toEqual([2, 8]);
+    expect(ids(make(1), all)).toEqual([2, 6, 9, 8]);
+  });
+
+  it('treats a blank subtype and "Basic" as the same, and no other', () => {
+    const all = [make(2), make(3, { subtype: '' }), make(4, { subtype: 'Matte' })];
+    expect(ids(make(1, { subtype: null }), all)).toEqual([2, 3]);
+    expect(ids(make(1, { subtype: 'Matte' }), all)).toEqual([4]);
+  });
+
+  it('matches the spools of the same Spoolman filament in Spoolman mode', () => {
+    const all = [
+      make(1, { spoolman_filament_id: 7 }),
+      make(2, { spoolman_filament_id: 7, color_name: 'Blue' }),
+      make(3, { spoolman_filament_id: 8 }),
+      make(4, { spoolman_filament_id: 7, archived_at: '2025-02-01T00:00:00Z' }),
+      make(5, { spoolman_filament_id: null }),
+    ];
+    const spoolman = (spool: InventorySpool) => matchingSpools(spool, all, [], true).map((s) => s.id);
+    expect(spoolman(all[0])).toEqual([2]);
+    expect(spoolman(all[4])).toEqual([]);
   });
 
   it('leaves out the edited spool and archived ones', () => {

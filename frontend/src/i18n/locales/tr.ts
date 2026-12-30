@@ -6673,6 +6673,7 @@ export default {
       linkSaveFailed: "Makara kaydedildi ancak 3D Filament Profiles bağlantısı kaydedilmedi.",
       alsoApply: "Eşleşen makaralara da uygula",
       alsoApplyHint: "Marka, malzeme, alt tür, renk ve bağlantıyı, ön ayarı ise yalnızca olmayan makaralara kopyalar. Ağırlık, not, kategori ve konum değişmez.",
+      alsoApplyHintSpoolman: "Bağlantıyı, ön ayarı ise yalnızca olmayan makaralara ayarlar. Diğer her şey aynı kalır.",
       alsoApplyFailed: "Bu makara kaydedildi ancak eşleşen makaraların tümü güncellenmedi. Yeniden denemek için tekrar kaydedin.",
       alsoApplyLinkFailed: "Eşleşen makaralar güncellendi ancak 3D Filament Profiles bağlantısı şunlar için kaydedilmedi: {{spools}}. Yeniden denemek için tekrar kaydedin.",
       errors: {

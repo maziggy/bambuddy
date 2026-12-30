@@ -6697,6 +6697,7 @@ export default {
       linkSaveFailed: "Die Spule wurde gespeichert, ihre Verknüpfung mit 3D Filament Profiles aber nicht.",
       alsoApply: "Auch auf passende Spulen anwenden",
       alsoApplyHint: "Übernimmt Marke, Material, Untertyp, Farbe und Verknüpfung sowie das Profil, wenn eine Spule keines hat. Gewicht, Notiz, Kategorie und Standort bleiben unverändert.",
+      alsoApplyHintSpoolman: "Setzt die Verknüpfung sowie das Profil, wenn eine Spule keines hat. Alles andere bleibt unverändert.",
       alsoApplyFailed: "Diese Spule wurde gespeichert, aber nicht alle passenden Spulen wurden aktualisiert. Zum Wiederholen erneut speichern.",
       alsoApplyLinkFailed: "Die passenden Spulen wurden aktualisiert, aber die Verknüpfung mit 3D Filament Profiles wurde für {{spools}} nicht gespeichert. Zum Wiederholen erneut speichern.",
       errors: {

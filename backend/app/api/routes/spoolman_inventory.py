@@ -995,7 +995,9 @@ async def update_spool(
         cur_filament_id
         and (cur_filament.get("name") or "").strip() == desired_name
         and (cur_filament.get("material") or "").upper() == material.upper()
-        and cur_color_norm == (color_hex or "").upper()
+        # An update without a colour cannot change it. A filament without one
+        # (multi-colour) would otherwise differ from the 808080 stand-in (#4101).
+        and (data.rgba is None or cur_color_norm == (color_hex or "").upper())
         and cur_vendor_name.lower() == ((brand or "").strip().lower())
     )
 

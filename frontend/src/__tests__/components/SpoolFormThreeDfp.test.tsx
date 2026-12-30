@@ -46,6 +46,8 @@ vi.mock('../../api/client', () => ({
     getSpoolmanFilamentPresets: vi.fn().mockResolvedValue([]),
     saveSpoolmanFilamentPresets: vi.fn().mockResolvedValue([]),
     saveSpoolmanKProfiles: vi.fn().mockResolvedValue([]),
+    bulkUpdateSpoolmanInventorySpools: vi.fn().mockResolvedValue({ updated: 1, errors: [] }),
+    getSpoolmanInventorySpools: vi.fn().mockResolvedValue([]),
     updateSpoolmanInventorySpool: vi.fn().mockResolvedValue({ id: 42 }),
     bulkCreateSpoolmanInventorySpools: vi.fn().mockResolvedValue({
       created: [{ id: 1, material: 'PLA' }],
@@ -296,9 +298,9 @@ describe('SpoolFormModal + 3D Filament Profiles', () => {
       vi.mocked(api.setThreedfpSpoolLink).mockResolvedValue({ filament_id: 101 });
     });
 
-    const renderForm = (spoolmanMode = false) => {
+    const renderForm = (spoolmanMode = false, spool: InventorySpool = existingSpool) => {
       const onClose = vi.fn();
-      render(<SpoolFormModal isOpen={true} onClose={onClose} spool={existingSpool} mode="edit" currencySymbol="$" spoolmanMode={spoolmanMode} />);
+      render(<SpoolFormModal isOpen={true} onClose={onClose} spool={spool} mode="edit" currencySymbol="$" spoolmanMode={spoolmanMode} />);
       return onClose;
     };
     const save = () => fireEvent.click(screen.getByRole('button', { name: /save/i }));
@@ -382,12 +384,74 @@ describe('SpoolFormModal + 3D Filament Profiles', () => {
       expect(api.setThreedfpSpoolLink).not.toHaveBeenCalledWith('inventory', 2, 101);
     });
 
-    it('offers no list in Spoolman mode', async () => {
-      renderForm(true);
-      await lookUp('101');
-      await screen.findByText('Bambu Lab PLA Matte Jade White');
-      await waitFor(() => expect(api.getSpools).toHaveBeenCalled());
-      expect(screen.queryByText('Also apply to matching spools')).toBeNull();
+    describe('in Spoolman mode', () => {
+      const inFilament = (s: InventorySpool, spoolman_filament_id: number) => ({ ...s, spoolman_filament_id });
+      const edited = inFilament(existingSpool, 7);
+
+      beforeEach(() => {
+        vi.mocked(api.getSpoolmanInventorySpools).mockResolvedValue([
+          edited,
+          inFilament(twin, 7),
+          inFilament(twinWithPreset, 7),
+          inFilament({ ...existingSpool, id: 5 }, 8),
+          { ...inFilament(existingSpool, 7), id: 6, archived_at: '2025-02-01T00:00:00Z' },
+        ]);
+        vi.mocked(api.bulkUpdateSpoolmanInventorySpools).mockResolvedValue({ updated: 1, errors: [] });
+      });
+
+      it('lists the other active spools of the same Spoolman filament, none ticked', async () => {
+        const onClose = renderForm(true, edited);
+        await lookUp('101');
+        expect(await screen.findByRole('checkbox', { name: /#2/ })).not.toBeChecked();
+        expect(screen.getByRole('checkbox', { name: /#3/ })).not.toBeChecked();
+        expect(screen.queryByRole('checkbox', { name: /#[156]/ })).toBeNull();
+        expect(screen.getByText(/^Sets the link, and the preset/)).toBeInTheDocument();
+        save();
+        await waitFor(() => expect(onClose).toHaveBeenCalled());
+        expect(api.bulkUpdateSpoolmanInventorySpools).not.toHaveBeenCalled();
+        expect(vi.mocked(api.setThreedfpSpoolLink).mock.calls).toEqual([['spoolman', 1, 101]]);
+      });
+
+      it('sets the link on the ticked ones, and the preset where there is none', async () => {
+        const onClose = renderForm(true, edited);
+        await lookUp('101');
+        fireEvent.click(await screen.findByRole('checkbox', { name: /#2/ }));
+        fireEvent.click(screen.getByRole('checkbox', { name: /#3/ }));
+        save();
+        await waitFor(() => expect(onClose).toHaveBeenCalled());
+        expect(vi.mocked(api.bulkUpdateSpoolmanInventorySpools).mock.calls).toEqual([
+          [[2], { slicer_filament: 'GFL99', slicer_filament_name: expect.anything() }],
+        ]);
+        expect(vi.mocked(api.setThreedfpSpoolLink).mock.calls).toEqual([
+          ['spoolman', 1, 101], ['spoolman', 2, 101], ['spoolman', 3, 101],
+        ]);
+        expect(api.bulkUpdateSpools).not.toHaveBeenCalled();
+      });
+
+      it('keeps the form open when a preset was not saved', async () => {
+        vi.mocked(api.bulkUpdateSpoolmanInventorySpools).mockResolvedValue({
+          updated: 0, errors: [{ id: 2, status: 503, detail: 'unreachable' }],
+        });
+        const onClose = renderForm(true, edited);
+        await lookUp('101');
+        fireEvent.click(await screen.findByRole('checkbox', { name: /#2/ }));
+        save();
+        await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith(expect.stringMatching(/not every matching spool/), 'error'));
+        expect(onClose).not.toHaveBeenCalled();
+      });
+
+      it('names a spool whose link failed', async () => {
+        vi.mocked(api.setThreedfpSpoolLink).mockImplementation(async (_inventory, id) => {
+          if (id === 2) throw new Error('boom');
+          return { filament_id: 101 };
+        });
+        const onClose = renderForm(true, edited);
+        await lookUp('101');
+        fireEvent.click(await screen.findByRole('checkbox', { name: /#2/ }));
+        save();
+        await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith(expect.stringMatching(/not saved for #2\./), 'error'));
+        expect(onClose).not.toHaveBeenCalled();
+      });
     });
   });
 });

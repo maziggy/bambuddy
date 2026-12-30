@@ -6683,6 +6683,7 @@ export default {
       linkSaveFailed: "料盘已保存，但其 3D Filament Profiles 关联未保存。",
       alsoApply: "同时应用到匹配的料盘",
       alsoApplyHint: "复制品牌、材料、子类型、颜色和关联；仅当料盘没有预设时才复制预设。重量、备注、类别和位置保持不变。",
+      alsoApplyHintSpoolman: "设置关联；仅当料盘没有预设时才设置预设。其他内容保持不变。",
       alsoApplyFailed: "此料盘已保存，但部分匹配的料盘未更新。再次保存即可重试。",
       alsoApplyLinkFailed: "匹配的料盘已更新，但 {{spools}} 的 3D Filament Profiles 关联未保存。再次保存即可重试。",
       errors: {

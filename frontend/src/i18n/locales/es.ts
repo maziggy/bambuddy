@@ -6704,6 +6704,7 @@ export default {
       linkSaveFailed: "La bobina se guardó, pero su vínculo con 3D Filament Profiles no.",
       alsoApply: "Aplicar también a las bobinas coincidentes",
       alsoApplyHint: "Copia la marca, el material, el subtipo, el color y el vínculo, y el perfil si la bobina no tiene ninguno. El peso, la nota, la categoría y la ubicación no cambian.",
+      alsoApplyHintSpoolman: "Establece el vínculo, y el perfil si la bobina no tiene ninguno. Lo demás no cambia.",
       alsoApplyFailed: "Esta bobina se guardó, pero no se actualizaron todas las coincidentes. Guarda de nuevo para reintentarlo.",
       alsoApplyLinkFailed: "Las bobinas coincidentes se actualizaron, pero el vínculo con 3D Filament Profiles no se guardó para {{spools}}. Guarda de nuevo para reintentarlo.",
       errors: {

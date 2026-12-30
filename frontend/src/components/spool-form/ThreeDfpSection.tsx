@@ -21,6 +21,8 @@ interface ThreeDfpSectionProps {
   matching: InventorySpool[];
   selectedMatching: number[];
   onSelectMatching: (ids: number[]) => void;
+  /** Matching spools get the link and preset only: the details are on their shared filament. */
+  spoolmanMode: boolean;
 }
 
 function describe(f: ThreeDfpFilament): string {
@@ -45,6 +47,7 @@ export function ThreeDfpSection({
   matching,
   selectedMatching,
   onSelectMatching,
+  spoolmanMode,
 }: ThreeDfpSectionProps) {
   const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
@@ -217,7 +220,9 @@ export function ThreeDfpSection({
       {filamentId !== null && matching.length > 0 && (
         <fieldset className="space-y-1">
           <legend className="text-sm text-white">{t('inventory.threedfp.alsoApply')}</legend>
-          <p className="text-xs text-bambu-gray">{t('inventory.threedfp.alsoApplyHint')}</p>
+          <p className="text-xs text-bambu-gray">
+            {t(spoolmanMode ? 'inventory.threedfp.alsoApplyHintSpoolman' : 'inventory.threedfp.alsoApplyHint')}
+          </p>
           {matching.map((s) => (
             <label key={s.id} className="flex items-center gap-2 text-sm text-white cursor-pointer">
               <input

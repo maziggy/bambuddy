@@ -6773,6 +6773,7 @@ errors: {
       linkSaveFailed: "Spolen sparades, men inte dess länk till 3D Filament Profiles.",
       alsoApply: "Använd även på matchande spolar",
       alsoApplyHint: "Kopierar märke, material, undertyp, färg och länk, samt förinställningen om spolen saknar en. Vikt, anteckning, kategori och plats ändras inte.",
+      alsoApplyHintSpoolman: "Anger länken, samt förinställningen om spolen saknar en. Allt annat förblir oförändrat.",
       alsoApplyFailed: "Spolen sparades, men alla matchande spolar uppdaterades inte. Spara igen för att försöka på nytt.",
       alsoApplyLinkFailed: "De matchande spolarna uppdaterades, men länken till 3D Filament Profiles sparades inte för {{spools}}. Spara igen för att försöka på nytt.",
       errors: {

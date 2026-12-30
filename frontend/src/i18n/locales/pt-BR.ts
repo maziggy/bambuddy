@@ -6683,6 +6683,7 @@ export default {
       linkSaveFailed: "O carretel foi salvo, mas o vínculo com o 3D Filament Profiles não.",
       alsoApply: "Aplicar também aos carretéis correspondentes",
       alsoApplyHint: "Copia marca, material, subtipo, cor e vínculo, e o perfil quando o carretel não tem um. Peso, nota, categoria e local não mudam.",
+      alsoApplyHintSpoolman: "Define o vínculo, e o perfil quando o carretel não tem um. O restante não muda.",
       alsoApplyFailed: "Este carretel foi salvo, mas nem todos os correspondentes foram atualizados. Salve novamente para tentar de novo.",
       alsoApplyLinkFailed: "Os carretéis correspondentes foram atualizados, mas o vínculo com o 3D Filament Profiles não foi salvo para {{spools}}. Salve novamente para tentar de novo.",
       errors: {

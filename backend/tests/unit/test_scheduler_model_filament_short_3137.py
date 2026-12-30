@@ -196,7 +196,7 @@ class TestMatcher:
         overrides = [{"slot_id": 1, "type": "PLA", "color": "#FF0000"}]
         matches = {1: 1, 2: 2, 3: 1}
         with patch.object(
-            scheduler, "_count_override_color_matches", MagicMock(side_effect=lambda pid, _o: matches[pid])
+            scheduler, "_count_override_color_matches", MagicMock(side_effect=lambda pid, _o, **_: matches[pid])
         ):
             ranked_first = await self._find(queue_db, scheduler, short=set(), filament_overrides=overrides)
             best_is_short = await self._find(queue_db, scheduler, short={2}, filament_overrides=overrides)

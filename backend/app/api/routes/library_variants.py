@@ -282,6 +282,7 @@ async def _group_response(
                 target_model=resolve_variant_model(f) or "",
                 position=f.variant_position,
                 clears_plate=bool(f.clears_plate),
+                external_spool_only=bool(f.external_spool_only),
             )
             for f in members
         ],

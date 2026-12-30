@@ -105,6 +105,8 @@ export interface PrintOptions {
   confirm_outcome: boolean;
   // The file clears its own plate (plate changer or push-off): no plate confirmation after a successful print (#3576)
   clears_plate: boolean;
+  // Print from the external spool only, never from an AMS (#4128)
+  external_spool_only: boolean;
   // Per-item preheat / heat-soak override (#1468). 'inherit' uses the global
   // Settings → Workflow toggle; 'on' / 'off' force the per-print decision.
   // chamber_target_override is non-null to bypass the per-filament-type
@@ -125,6 +127,7 @@ export const DEFAULT_PRINT_OPTIONS: PrintOptions = {
   nozzle_offset_cali: 'auto',
   confirm_outcome: false,
   clears_plate: false,
+  external_spool_only: false,
   preheat_override: 'inherit',
   preheat_chamber_target_override: null,
 };
@@ -315,6 +318,8 @@ export interface RackPositionOption {
  */
 export interface FilamentMappingProps {
   printerId: number;
+  /** The job prints from the external spool only: no AMS slot is matched or offered (#4128) */
+  externalSpoolOnly?: boolean;
   /** Pre-fetched filament requirements data */
   filamentReqs: FilamentReqsData | undefined;
   /** Filaments the file needs that the user's group may not use, as the

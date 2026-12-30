@@ -105,7 +105,7 @@ registerSettingsSearch({ labelKey: 'settings.tempFanPresetsTitle', labelFallback
 registerSettingsSearch({ labelKey: 'settings.staggeredStart', labelFallback: 'Staggered Start', tab: 'queue', keywords: 'staggered batch delay start queue group', anchor: 'card-staggered' });
 registerSettingsSearch({ labelKey: 'settings.plateClear', labelFallback: 'Plate-Clear Confirmation', tab: 'queue', keywords: 'plate clear confirm auto queue power smart plug switch on wake', anchor: 'card-plate' });
 registerSettingsSearch({ labelKey: 'settings.dispatchOrderTitle', labelFallback: 'Printer Order for Any-Model Jobs', tab: 'queue', keywords: 'printer order any model dispatch pick wear hours least recently used idle priority farm balance', anchor: 'card-dispatch-order' });
-registerSettingsSearch({ labelKey: 'settings.inventoryColoursTitle', labelFallback: 'Inventory Colours in the Filament Override', tab: 'queue', keywords: 'inventory colours colors filament override stock spool print dialog out of stock', anchor: 'card-inventory-colours' }); // (#3590)
+registerSettingsSearch({ labelKey: 'settings.inventoryColoursTitle', labelFallback: 'Inventory Colours in the Filament Override', tab: 'queue', keywords: 'inventory colours colors filament override stock spool print dialog out of stock spoolman', anchor: 'card-inventory-colours' }); // (#3590, #4170)
 registerSettingsSearch({ labelKey: 'settings.concurrentUploadsTitle', labelFallback: 'Concurrent Uploads', tab: 'queue', keywords: 'concurrent parallel upload transfer ftp queue slow farm simultaneous', anchor: 'card-concurrent-uploads' });
 registerSettingsSearch({ labelKey: 'settings.gcodeInjection', labelFallback: 'G-code Injection', tab: 'queue', keywords: 'gcode injection start end autoprint farmloop swapmod autoclear printflow', anchor: 'card-gcode' });
 registerSettingsSearch({ labelKey: 'settings.slicerCard', labelFallback: 'Slicer', tab: 'queue', keywords: 'slicer orcaslicer bambustudio orca bambu api sidecar url docker preferred', anchor: 'card-slicer' });
@@ -1795,12 +1795,10 @@ export function SettingsPage() {
 
   // Cross-tab search is powered by the module-level registry in lib/settingsSearch.
   // Resolve i18n labels here so language changes take effect without re-registering.
-  // The inventory-colours card is not rendered in Spoolman mode (#3590), and
-  // the MCP card only for users with api_keys:read (#3818), so their entries
-  // must not lead there either.
+  // The MCP card is only rendered for users with api_keys:read (#3818), so its
+  // entry must not lead there either.
   const searchIndex = getSettingsSearchEntries()
     .filter(e => e.tab !== 'wled' || canManageWled)
-    .filter(e => e.anchor !== 'card-inventory-colours' || !localSettings?.spoolman_enabled)
     .filter(e => e.anchor !== 'card-mcp' || hasPermission('api_keys:read'))
     .map(e => ({
     ...e,
@@ -6727,10 +6725,9 @@ export function SettingsPage() {
             </CardContent>
           </Card>
 
-          {/* Inventory colours in the print dialog's filament override (#3590).
-              The print dialog has the same switch; this card is the other way in.
-              Not offered in Spoolman mode: the built-in inventory is not used there. */}
-          {!localSettings.spoolman_enabled && (
+          {/* Inventory colours in the print dialog's filament override (#3590),
+              built-in or Spoolman (#4170). The print dialog has the same switch;
+              this card is the other way in. */}
           <Card id="card-inventory-colours">
             <CardHeader>
               <h3 className="text-base font-semibold text-white flex items-center gap-2">
@@ -6745,7 +6742,7 @@ export function SettingsPage() {
                     {t('settings.inventoryColours', 'Show inventory colours')}
                   </p>
                   <p className="text-xs text-bambu-gray mt-1">
-                    {t('settings.inventoryColoursDescription', 'Offers colours from the built-in inventory that no printer has loaded, with their stock. A job waiting for such a colour says when none is left, and the "Filament Out of Stock" notification can be sent.')}
+                    {t('settings.inventoryColoursDescription', 'Offers colours from the inventory (built-in or Spoolman) that no printer has loaded, with their stock. A job waiting for such a colour says when none is left, and the "Filament Out of Stock" notification can be sent.')}
                   </p>
                 </div>
                 <label className="relative inline-flex items-center cursor-pointer">
@@ -6761,7 +6758,6 @@ export function SettingsPage() {
               </div>
             </CardContent>
           </Card>
-          )}
           </div>
         </div>
           )}

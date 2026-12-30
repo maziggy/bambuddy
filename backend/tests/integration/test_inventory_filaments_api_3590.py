@@ -63,10 +63,42 @@ async def test_works_with_the_override_setting_off(async_client: AsyncClient, db
     assert [f["type"] for f in body["filaments"]] == ["PLA"]
 
 
-async def test_spoolman_mode(async_client: AsyncClient, db_session):
-    db_session.add_all([Settings(key="spoolman_enabled", value="true"), Spool(material="PLA", rgba="FF0000FF")])
+async def test_spoolman_mode_lists_spoolman_s_spools(async_client: AsyncClient, db_session):
+    """Feature parity (#4170): the same list, from Spoolman's spools."""
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    db_session.add_all([Settings(key="spoolman_enabled", value="true"), Spool(material="PETG", rgba="0000FFFF")])
     await db_session.commit()
-    assert (await async_client.get(URL)).json() == {"inventory_available": False, "filaments": []}
+    client = MagicMock()
+    client.get_all_spools = AsyncMock(
+        return_value=[
+            {
+                "id": 1,
+                "filament": {"id": 7, "name": "PLA Basic", "material": "PLA", "color_hex": "FF0000", "weight": 1000},
+                "remaining_weight": 750.0,
+                "used_weight": 250.0,
+                "registered": "2024-01-01T00:00:00+00:00",
+                "archived": False,
+                "extra": {},
+            }
+        ]
+    )
+    with patch("backend.app.services.spoolman.get_spoolman_client", AsyncMock(return_value=client)):
+        body = (await async_client.get(URL)).json()
+
+    assert body["inventory_available"] is True
+    assert [(f["type"], f["color"], f["spool_count"], f["remaining_grams"]) for f in body["filaments"]] == [
+        ("PLA", "#FF0000", 1, 750.0)
+    ]
+
+
+async def test_spoolman_unreachable(async_client: AsyncClient, db_session):
+    from unittest.mock import AsyncMock, patch
+
+    db_session.add(Settings(key="spoolman_enabled", value="true"))
+    await db_session.commit()
+    with patch("backend.app.services.spoolman.get_spoolman_client", AsyncMock(return_value=None)):
+        assert (await async_client.get(URL)).json() == {"inventory_available": False, "filaments": []}
 
 
 async def test_requires_queue_create_and_inventory_read(async_client: AsyncClient, db_session):

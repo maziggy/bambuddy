@@ -46,7 +46,7 @@ async def _job(ctx, **fields) -> int:
 
 
 def _missing(per_printer: dict[int, list[str]]):
-    return MagicMock(side_effect=lambda pid, _types: per_printer.get(pid, []))
+    return MagicMock(side_effect=lambda pid, _types, **_: per_printer.get(pid, []))
 
 
 class TestMatcher:
@@ -135,7 +135,7 @@ class TestMatcher:
     async def test_a_forced_colour_wait_keeps_the_failed_printer(self, queue_db):
         scheduler = PrintScheduler()
         overrides = [{"slot_id": 1, "type": "PLA", "color": "#FF0000", "force_color_match": True}]
-        pairs = MagicMock(side_effect=lambda pid, ovr: [("PLA (#FF0000)", ovr[0])] if pid != 1 else [])
+        pairs = MagicMock(side_effect=lambda pid, ovr, **_: [("PLA (#FF0000)", ovr[0])] if pid != 1 else [])
         with (
             patch.object(scheduler, "_missing_force_color_pairs", pairs),
             patch.object(scheduler, "_mark_out_of_stock", AsyncMock(side_effect=lambda db, m, *a: m)),

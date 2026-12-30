@@ -463,11 +463,42 @@ async def resolve_slicer_filament(
     # first 8 characters of a UUID: the same failure the PFUS guard at the
     # bottom of this function exists for.
     if _ORCA_PROFILE_ID.fullmatch(base_sf):
-        tray_info_idx, orca_name, orca_type = await _orca_filament_id(db, current_user, base_sf)
+        # Acting for nobody (a tag read, a replay): the profile is looked up
+        # with the Orca Cloud connection of whoever resolved it last, and when
+        # that is not possible the id it resolved to is used -- what a Bambu
+        # Cloud preset already gets below (#3514, #4167). Without it, with login
+        # on and each user linking Orca Cloud on their own, the lookup took the
+        # shared sign-in, which is empty, and the slot kept the tag's filament.
+        lookup_user = current_user
+        if lookup_user is None:
+            try:
+                lookup_user = await _preset_owner(db, base_sf)
+            except Exception as e:
+                # The shared sign-in, as before.
+                logger.debug("Slicer-filament resolve: owner of %r not read: %s", sf, e)
+        tray_info_idx, orca_name, orca_type = await _orca_filament_id(db, lookup_user, base_sf)
         if orca_type:
             type_override = orca_type
         if orca_name:
             sub_brand_override = orca_name.split("@")[0].strip()
+        if tray_info_idx:
+            await remember_preset(
+                db,
+                base_sf,
+                user_id=lookup_user.id if isinstance(lookup_user, User) else None,
+                tray_info_idx=tray_info_idx,
+                sub_brand=sub_brand_override,
+                filament_type=type_override,
+            )
+        else:
+            remembered = await _recall_resolution(db, base_sf)
+            if remembered is not None:
+                tray_info_idx, sub_brand_override, type_override = remembered
+                logger.info(
+                    "Slicer-filament resolve: Orca profile %r taken from an earlier lookup (%s)",
+                    sf,
+                    tray_info_idx,
+                )
         # setting_id is left empty here: the UUID is what the slicer cannot
         # resolve, and unlike a PFUS there is no cloud id form it accepts
         # instead. All three callers then derive one from the filament_id

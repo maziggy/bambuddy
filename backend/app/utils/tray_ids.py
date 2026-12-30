@@ -288,10 +288,13 @@ class TrayLayout:
     """How one printer numbers its trays: its AMS units' ``(ams_id, type)`` and whether it is a rack printer.
 
     ``rack``: per-hotend external inputs 247-255 (a rack AMS, or a reported input 247-253).
+    ``single_external``: the printer reports one external spool (X1C, P1S, A1), so it is
+    plain "Ext" rather than a left or right one (#4166).
     """
 
     units: tuple[tuple[int, AmsType], ...] = ()
     rack: bool = False
+    single_external: bool = False
 
     @classmethod
     def from_units(cls, units: Iterable[object] | None, vt_trays: Iterable[object] | None = None) -> TrayLayout:
@@ -304,13 +307,14 @@ class TrayLayout:
                 seen.add(pair[0])
                 pairs.append(pair)
         rack = any(is_rack_ams(kind) for _, kind in pairs)
+        vt_list = list(vt_trays or ())
         if not rack:
-            for vt in vt_trays or ():
+            for vt in vt_list:
                 vt_id = _as_int(vt.get("id") if isinstance(vt, Mapping) else getattr(vt, "id", None))
                 if vt_id is not None and RACK_EXTERNAL_IDS.start <= vt_id < EXTERNAL_DEPUTY_ID:
                     rack = True
                     break
-        return cls(units=tuple(pairs), rack=rack)
+        return cls(units=tuple(pairs), rack=rack, single_external=not rack and len(vt_list) == 1)
 
     @classmethod
     def ams3h(cls) -> TrayLayout:

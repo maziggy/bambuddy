@@ -6708,7 +6708,7 @@ class PrintScheduler:
         repeated. An entry several overrides share (same label) is marked only
         when none of them has stock. ``marked_out`` receives the filaments of the
         entries it marked, for the "To do" list (#3615). Entries without an
-        override, unknown stock (Spoolman, never stocked, an error) and any
+        override, unknown stock (Spoolman unreachable, never stocked, an error) and any
         stock left stay as they were.
         """
         if not self._inventory_hints or not entries or not entry_overrides:
@@ -6737,7 +6737,7 @@ class PrintScheduler:
     async def _stock_entries(self, db: AsyncSession) -> list[StockEntry] | None:
         """The inventory's stock, read at most once per pass and only when a forced colour is missing (#3590).
 
-        None = unknown (Spoolman, or the read failed). The read runs in a
+        None = unknown (Spoolman unreachable, or the read failed). The read runs in a
         savepoint so a failure cannot poison the pass's session.
         """
         if self._stock_memo is None:
@@ -6764,7 +6764,7 @@ class PrintScheduler:
     async def _no_stock_left(self, db: AsyncSession, o_type: str, color: str, tray_info_idx: str) -> bool:
         """True when the inventory knew this filament and has no spool of it left (#3590).
 
-        Unknown is not zero: Spoolman mode, a failed read, and a filament the
+        Unknown is not zero: an unreachable Spoolman, a failed read, and a filament the
         inventory never held all read as "don't know".
         """
         # Gate lives here and in `_mark_out_of_stock` only (#3590): the scheduler
@@ -13323,7 +13323,11 @@ class PrintScheduler:
                 tray = trays.get(_global_tray_from_assignment(d.ams_id, d.tray_id, layout))
                 if tray and tray.get("tray_color"):
                     color = str(tray["tray_color"])
-            filaments.append(NotificationFilament(type=d.filament_type or None, color_hex=color, slot=slot))
+            filaments.append(
+                NotificationFilament(
+                    type=d.filament_type or None, color_hex=color, color_name=d.color_name or None, slot=slot
+                )
+            )
         return filaments
 
     def _tray_filaments(self, printer_id: int, tray_ids: Sequence[int]) -> list[NotificationFilament]:
@@ -13352,7 +13356,9 @@ class PrintScheduler:
                     self._deficit_filaments(
                         printer_id,
                         [
-                            FilamentDeficit(0, t.ams_id, t.tray_id, f.type, f.required_grams or 0.0, t.remaining_grams)
+                            FilamentDeficit(
+                                0, t.ams_id, t.tray_id, f.type, f.required_grams or 0.0, t.remaining_grams, t.color_name
+                            )
                             for t in f.short_trays
                         ],
                     )
@@ -13437,11 +13443,15 @@ class PrintScheduler:
                 by_slot = {r["slot_id"]: r for r in required if isinstance(r.get("slot_id"), int)}
         except Exception as e:
             logger.debug("Queue item %s: deficit colours unavailable: %s", item.id, e)
+        # The spool in the slot is named as the user named it in the inventory (#4178).
         return [
             replace(
-                todo_filament_from_requirement({**by_slot.get(d.slot_id, {}), "type": d.filament_type}),
+                todo_filament_from_requirement(
+                    {**by_slot.get(d.slot_id, {}), "type": d.filament_type}
+                    | ({"color_name": d.color_name} if d.color_name else {})
+                ),
                 short=True,
-                short_trays=(ShortTray(d.ams_id, d.tray_id, d.remaining_grams),)
+                short_trays=(ShortTray(d.ams_id, d.tray_id, d.remaining_grams, d.color_name),)
                 if d.ams_id is not None and d.tray_id is not None
                 else (),
                 required_grams=d.required_grams,
@@ -13454,12 +13464,14 @@ class PrintScheduler:
     ) -> dict[int, str]:
         """The colour name of each short 3MF slot of ``item``, to name its spool by (#4033).
 
-        As the job's card on the queue page names it: the name its override was
-        picked by, else the catalogue's for the sliced colour. A slot with
-        neither is left out. Wording only, so a failed read costs the names.
+        The colour name of the spool in the slot, built-in or Spoolman, as the
+        user knows it (#4178). Else as the job's card on the queue page names
+        it: the name its override was picked by, else the catalogue's for the
+        sliced colour. A slot with none is left out. Wording only, so a failed
+        read costs the names.
         """
-        names: dict[int, str] = {}
-        short_slots = {d.slot_id for d in deficit}
+        names: dict[int, str] = {d.slot_id: d.color_name for d in deficit if d.color_name}
+        short_slots = {d.slot_id for d in deficit} - names.keys()
         try:
             required = await self._get_filament_requirements(db, item) or []
             self._apply_filament_overrides(item, required)

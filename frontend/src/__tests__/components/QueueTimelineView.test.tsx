@@ -309,6 +309,43 @@ describe('QueueTimelineView plate clearance (#4104)', () => {
     expect(screen.getByText(label)).toBeInTheDocument();
   });
 
+  // #4173: the same rule while the printer is still printing.
+  const printingStatus = { 1: { connected: true, progress: 50, remaining_time: 30, state: 'RUNNING' } };
+  const runningNow = () => ({ ...running, started_at: new Date(NOW.getTime() - 30 * 60 * 1000).toISOString() });
+
+  it('puts a ready job before a later scheduled one behind a running print (#4173)', () => {
+    renderItems([
+      runningNow(),
+      pending(1, 'AeroPod', 1, 84 * 60, { scheduled_time: new Date(NOW.getTime() + 4 * HOUR * 1000).toISOString() }),
+      pending(2, 'Apex', 2, 57 * 60),
+    ], { statuses: printingStatus });
+    expect(barsLeftToRight()).toEqual(['Running now', 'Apex', 'AeroPod']);
+    // Apex right after the running print's 30 minutes, AeroPod at its time.
+    expect(startPct('Apex')).toBeCloseTo(nowPct + 0.5 / 24 * 100);
+    expect(startPct('AeroPod')).toBeCloseTo(nowPct + 4 / 24 * 100);
+  });
+
+  it('keeps a scheduled job first once it is due behind a running print (#4173)', () => {
+    renderItems([
+      runningNow(),
+      pending(1, 'Due job', 1, HOUR, { scheduled_time: new Date(NOW.getTime() + 15 * 60 * 1000).toISOString() }),
+      pending(2, 'Ready job', 2, HOUR),
+    ], { statuses: printingStatus });
+    expect(barsLeftToRight()).toEqual(['Running now', 'Due job', 'Ready job']);
+    expect(startPct('Due job')).toBeCloseTo(nowPct + 0.5 / 24 * 100);
+  });
+
+  it('waits for the earliest scheduled job behind a running print when none is ready (#4173)', () => {
+    renderItems([
+      runningNow(),
+      pending(1, 'Later', 1, HOUR, { scheduled_time: new Date(NOW.getTime() + 5 * HOUR * 1000).toISOString() }),
+      pending(2, 'Earlier', 2, HOUR, { scheduled_time: new Date(NOW.getTime() + 2 * HOUR * 1000).toISOString() }),
+    ], { statuses: printingStatus });
+    expect(barsLeftToRight()).toEqual(['Running now', 'Earlier', 'Later']);
+    expect(startPct('Earlier')).toBeCloseTo(nowPct + 2 / 24 * 100);
+    expect(startPct('Later')).toBeCloseTo(nowPct + 5 / 24 * 100);
+  });
+
   it('starts with the earliest scheduled job when none is ready', () => {
     renderItems([
       pending(1, 'Later scheduled job', 1, HOUR, {

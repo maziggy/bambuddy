@@ -3048,7 +3048,7 @@ export default {
     maxWaitHoursPlaceholder: 'Geen limiet',
     inventoryColoursTitle: 'Voorraadkleuren in de filamentoverschrijving',
     inventoryColours: 'Voorraadkleuren tonen',
-    inventoryColoursDescription: 'Biedt kleuren uit de ingebouwde voorraad die in geen enkele printer geladen zijn, met hun voorraad. Een taak die op zo\'n kleur wacht, meldt wanneer er niets meer over is, en de melding "Filament niet op voorraad" kan worden verstuurd.',
+    inventoryColoursDescription: 'Biedt kleuren uit de voorraad (ingebouwd of Spoolman) die in geen enkele printer geladen zijn, met hun voorraad. Een taak die op zo\'n kleur wacht, meldt wanneer er niets meer over is, en de melding "Filament niet op voorraad" kan worden verstuurd.',
     dispatchOrderTitle: 'Printervolgorde voor opdrachten voor een willekeurig model',
     dispatchOrderDescription: 'Wanneer een opdracht voor een willekeurige printer van een model in de wachtrij komt, bepaalt dit welke van de printers die hem kunnen nemen hem krijgt. Een printer die bezig of offline is of weinig filament heeft, wordt overgeslagen, welke volgorde ook.',
     dispatchOrderLabel: 'Kies de printer',

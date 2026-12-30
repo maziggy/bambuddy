@@ -3080,7 +3080,7 @@ export default {
     maxWaitHoursPlaceholder: 'Ingen gräns',
     inventoryColoursTitle: 'Lagerfärger när filament åsidosätts',
     inventoryColours: 'Visa lagerfärger',
-    inventoryColoursDescription: 'Erbjuder färger från det inbyggda lagret som ingen skrivare har laddade, med deras lagersaldo. Ett jobb som väntar på en sådan färg anger när inget finns kvar, och aviseringen "Filament slut i lager" kan skickas.',
+    inventoryColoursDescription: 'Erbjuder färger från lagret (inbyggt eller Spoolman) som ingen skrivare har laddade, med deras lagersaldo. Ett jobb som väntar på en sådan färg anger när inget finns kvar, och aviseringen "Filament slut i lager" kan skickas.',
     dispatchOrderTitle: 'Skrivarordning för jobb till valfri modell',
     dispatchOrderDescription: 'När ett jobb köas för vilken skrivare som helst av en modell avgör detta vilken av de skrivare som kan ta det som får det. En skrivare som är upptagen, offline eller har för lite filament hoppas över, oavsett ordning.',
     dispatchOrderLabel: 'Välj skrivaren',

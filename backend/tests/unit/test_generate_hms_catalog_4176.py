@@ -49,6 +49,13 @@ def test_the_wording_used_most_serves_every_unit_and_slot(script):
     assert missing == ["Unknown to Studio."]
 
 
+def test_a_translation_that_cannot_be_shared_keeps_its_full_sentence(script):
+    """Studio says "AMS 01" for AMS A here, which can't stand for another unit."""
+    texts, missing = script.translate({"AMS A is on fire.": Counter({"AMS 01 brennt.": 3})}, {})
+    assert texts == {"AMS A is on fire.": "AMS 01 brennt."}
+    assert missing == []
+
+
 def test_an_article_is_not_taken_for_the_unit(script):
     """Portuguese texts for unit A start with the article "A" and number the AMS."""
     texts, _missing = script.translate(
@@ -105,6 +112,48 @@ def test_corrections_win_over_studio(script):
         "Only by hand.": "Von Hand.",
     }
     assert missing == []
+
+
+def _studio(script, tmp_path, monkeypatch, texts: dict[str, dict[str, str]]) -> Path:
+    """Studio files with these fault texts, by language and code, the English ones also as the catalog.
+
+    Returns the directory the translations go to.
+    """
+    catalog = tmp_path / "hms_catalog.json"
+    catalog.write_text(
+        json.dumps({"hms": texts["en"], "hms_by_model": {}, "error": {}, "error_by_model": {}}), encoding="utf-8"
+    )
+    hms = tmp_path / "studio" / "resources" / "hms"
+    hms.mkdir(parents=True)
+    for language, by_code in texts.items():
+        entries = [{"ecode": code, "intro": text} for code, text in by_code.items()]
+        doc = {"data": {"device_hms": {language: entries}, "device_error": {language: []}}}
+        (hms / f"hms_{language}_094.json").write_text(json.dumps(doc), encoding="utf-8")
+    out = tmp_path / "translations"
+    out.mkdir()
+    monkeypatch.setattr(script, "OUTPUT", catalog)
+    monkeypatch.setattr(script, "TRANSLATIONS", out)
+    monkeypatch.setattr(script, "LANGUAGES", {"de": "de"})
+    monkeypatch.setattr("sys.argv", ["generate_hms_catalog.py", str(tmp_path / "studio"), "--translations"])
+    return out
+
+
+def test_a_text_studio_left_in_english_is_not_a_translation(script, tmp_path, monkeypatch):
+    english = {"0700200000020001": "AMS A is empty.", "0700200000020003": "Left in English."}
+    german = {**english, "0700200000020001": "AMS A ist leer."}
+    out = _studio(script, tmp_path, monkeypatch, {"en": english, "de": german})
+
+    script.main()
+
+    assert json.loads((out / "de.json").read_text(encoding="utf-8")) == {"AMS {unit} is empty.": "AMS {unit} ist leer."}
+
+
+def test_a_language_without_studio_files_stops_the_script(script, tmp_path, monkeypatch):
+    out = _studio(script, tmp_path, monkeypatch, {"en": {"0700200000020001": "AMS A is empty."}})
+
+    with pytest.raises(SystemExit, match="no texts in hms_de_"):
+        script.main()
+    assert list(out.iterdir()) == []
 
 
 def test_translations_leave_the_english_catalog_alone(script, tmp_path, monkeypatch, capsys):

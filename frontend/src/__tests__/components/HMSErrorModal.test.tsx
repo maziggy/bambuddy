@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { act, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '../utils';
 import {
@@ -419,5 +419,17 @@ describe('HMSErrorModal — fault texts in the page language (#4176)', () => {
     await i18n.changeLanguage('uk');
     render(<HMSErrorModal {...props} errors={[knownError]} />);
     expect(await screen.findByText('The task was canceled.')).toBeInTheDocument();
+  });
+
+  it('follows a change of the page language while it is open', async () => {
+    await i18n.changeLanguage('de');
+    render(<HMSErrorModal {...props} errors={[knownError]} />);
+    await screen.findByText('Die Aufgabe wurde abgebrochen.');
+
+    await act(async () => {
+      await i18n.changeLanguage('uk');
+    });
+    expect(await screen.findByText('The task was canceled.')).toBeInTheDocument();
+    expect(screen.queryByText('Die Aufgabe wurde abgebrochen.')).toBeNull();
   });
 });

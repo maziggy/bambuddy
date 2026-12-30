@@ -2,7 +2,7 @@
 
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { HMS_TEXT_LANGUAGES, loadHmsTexts, translateHmsText } from '../../utils/hmsTexts';
 
 type Tables = Record<string, string>;
@@ -50,8 +50,35 @@ describe('translateHmsText', () => {
     expect(translateHmsText(texts, 'AMS C slot 4 is stuck.')).toBe('Nur dieser eine.');
   });
 
+  it('leaves two different AMS units in the sentence', () => {
+    const feeds = { 'AMS A feeds AMS B slot {n1}.': 'AMS A versorgt AMS B, Fach {n1}.' };
+    expect(translateHmsText(feeds, 'AMS A feeds AMS B slot 2.')).toBe('AMS A versorgt AMS B, Fach 2.');
+    expect(translateHmsText(feeds, 'AMS C feeds AMS D slot 2.')).toBe('AMS C feeds AMS D slot 2.');
+  });
+
   it('leaves temperatures and decimals in the sentence', () => {
     expect(translateHmsText(texts, 'Slot 2 is above 45.5 °C or 60 °C.')).toBe('Slot 2: über 45,5 °C oder 60 °C.');
+  });
+});
+
+describe('a language file that fails to load', () => {
+  afterEach(() => {
+    vi.doUnmock('../../data/hms/de.json');
+    vi.doUnmock('../../utils/lazyPage');
+    vi.resetModules();
+  });
+
+  it('keeps the page in English and recovers as for a missing page', async () => {
+    const recoverFromMissingChunk = vi.fn().mockResolvedValue(false);
+    vi.resetModules();
+    vi.doMock('../../utils/lazyPage', () => ({ recoverFromMissingChunk }));
+    vi.doMock('../../data/hms/de.json', () => {
+      throw new Error('Failed to fetch dynamically imported module');
+    });
+    const fresh = await import('../../utils/hmsTexts');
+
+    expect(await fresh.loadHmsTexts('de')).toBeNull();
+    expect(recoverFromMissingChunk).toHaveBeenCalledTimes(1);
   });
 });
 

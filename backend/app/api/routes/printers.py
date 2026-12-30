@@ -354,13 +354,13 @@ async def get_inventory_filaments(
     _=RequirePermissionIfAuthEnabled(Permission.QUEUE_CREATE, Permission.INVENTORY_READ),
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
-    """Built-in inventory stock per type + colour + variant, for the filament override (#3590).
+    """Inventory stock per type + colour + variant, for the filament override (#3590).
 
     It is the inventory's stock, so the caller needs ``inventory:read`` next to
     ``queue:create`` (an API key: Queue and Read Status), like the inventory's
     own read routes. Not printer-specific, so no printer scope applies. In
-    Spoolman mode there is no built-in stock: ``inventory_available`` is False
-    and the list empty.
+    Spoolman mode it is Spoolman's spools (#4170); when Spoolman can't be
+    reached, ``inventory_available`` is False and the list empty.
     """
     entries = await inventory_stock(db)
     if entries is None:
@@ -389,6 +389,7 @@ async def get_inventory_filaments(
 async def get_available_filaments(
     model: str = Query(..., description="Target printer model"),
     location: str | None = Query(None, description="Optional location filter"),
+    external_only: bool = Query(False, description="Only filaments on external spools"),
     _=RequirePermissionIfAuthEnabled(Permission.QUEUE_CREATE),
     printer_scope: PrinterScope = RequestPrinterScope,
     db: AsyncSession = Depends(get_db, scope="function"),
@@ -399,7 +400,9 @@ async def get_available_filaments(
     """
     from backend.app.services.loaded_filaments import loaded_filaments
 
-    return await loaded_filaments(db, model, location=location, allows=printer_scope.allows)
+    return await loaded_filaments(
+        db, model, location=location, allows=printer_scope.allows, external_only=external_only
+    )
 
 
 @router.get("/developer-mode-warnings")

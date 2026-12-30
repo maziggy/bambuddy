@@ -5,10 +5,11 @@ import { useExternalSlots } from '../../utils/externalSlot';
 import { Circle, Check, AlertTriangle, RefreshCw, ChevronDown, ChevronUp, Palette } from 'lucide-react';
 import { api } from '../../api/client';
 import type { SlotSpoolIdentity } from '../../api/client';
-import { useFilamentMapping } from '../../hooks/useFilamentMapping';
+import { externalSpoolStatus, useFilamentMapping } from '../../hooks/useFilamentMapping';
 import { effectivePreferLowest, filamentTypesCompatible, forcedColorsMatch, FTS_INLET_SIDE, normalizeColorForCompare } from '../../utils/amsHelpers';
 import { disambiguateColorNames, getColorName } from '../../utils/colors';
 import { MixedFilamentList } from '../MixedFilamentList';
+import { NozzleBadge } from './NozzleBadge';
 import { SlotPicker } from './SlotPicker';
 import { displayHex } from './displayHex';
 import { useFilamentLabels } from './useFilamentLabels';
@@ -38,6 +39,7 @@ export function FilamentMapping({
   forceColorMatch,
   onForceColorMatchChange,
   keptForcedSlots,
+  externalSpoolOnly = false,
   plateLabel,
   archiveAmsMapping,
   nozzleRackChoice,
@@ -154,10 +156,15 @@ export function FilamentMapping({
     printerStatus?.ams_filament_backup,
   );
 
+  // Only the external spools for an "External spool only" job, in the slot picker too (#4128)
+  const matchedStatus = useMemo(
+    () => externalSpoolStatus(printerStatus, externalSpoolOnly),
+    [printerStatus, externalSpoolOnly],
+  );
   const { loadedFilaments, filamentComparison, hasTypeMismatch, hasColorMismatch } =
     useFilamentMapping(
       filamentReqs,
-      printerStatus,
+      matchedStatus,
       manualMappings,
       gatedPreferLowest,
       inventoryByTrayId,
@@ -310,6 +317,15 @@ export function FilamentMapping({
   const amsSwitchInlet = printerStatus?.ams_switch_inlet;
   const ftsInletForAms = (amsId: number): 'A' | 'B' | null =>
     (ftsInstalled && amsSwitchInlet?.[String(amsId)]) || null;
+
+  // The nozzle a slot feeds, for the L/R badge in the slot list (#4119). Asked
+  // of the printer rather than of the slot: a single-nozzle printer can report
+  // extruder 0 for its AMS too. Not behind a switch, where a slot reaches both
+  // nozzles, and not for an external spool, named Ext-L / Ext-R by default.
+  const slotNozzleShown =
+    !ftsInstalled &&
+    (printerStatus?.temperatures?.nozzle_2 !== undefined ||
+      Boolean(printerStatus?.nozzles?.[1]?.nozzle_diameter));
 
   // Every filament for this print sitting behind one inlet is the case worth
   // flagging. Bambu's own guidance: a change between two filaments on the same
@@ -535,20 +551,10 @@ export function FilamentMapping({
                         ))}
                       </select>
                     ) : (
-                      <span
-                        className="inline-flex items-center justify-center w-3.5 h-3.5 rounded text-[9px] font-bold leading-none bg-bambu-gray/20 text-bambu-gray shrink-0"
-                        title={t('printModal.leftNozzleTooltip')}
-                      >
-                        {t('printModal.leftNozzle')}
-                      </span>
+                      <NozzleBadge nozzleId={1} />
                     )
                   ) : isDualNozzle && item.nozzle_id != null ? (
-                    <span
-                      className="inline-flex items-center justify-center w-3.5 h-3.5 rounded text-[9px] font-bold leading-none bg-bambu-gray/20 text-bambu-gray shrink-0"
-                      title={item.nozzle_id === 1 ? t('printModal.leftNozzleTooltip') : t('printModal.rightNozzleTooltip')}
-                    >
-                      {item.nozzle_id === 1 ? t('printModal.leftNozzle') : t('printModal.rightNozzle')}
-                    </span>
+                    <NozzleBadge nozzleId={item.nozzle_id} />
                   ) : null}
                   <span className="truncate min-w-0" title={resolvedName}>{resolvedName}</span>
                   <span className="text-bambu-gray shrink-0 whitespace-nowrap">({item.used_grams}g)</span>
@@ -569,10 +575,11 @@ export function FilamentMapping({
                   locked users out of cross-extruder picks even when they'd
                   intentionally loaded the required filament into the "other"
                   AMS. The L/R badge on the filament row still tells the user
-                  what the slicer planned; the picker trusts the user to pick
-                  based on their physical setup. Printer firmware accepts or
-                  rejects the ams_mapping at start-print -- failure is loud,
-                  not silent.
+                  what the slicer planned, and the one in front of each slot
+                  which nozzle that slot feeds (#4119); the picker trusts the
+                  user to pick based on their physical setup. Printer firmware
+                  accepts or rejects the ams_mapping at start-print -- failure
+                  is loud, not silent.
                 */}
                 <SlotPicker
                   value={item.loaded?.globalTrayId != null ? String(item.loaded.globalTrayId) : ''}
@@ -609,6 +616,7 @@ export function FilamentMapping({
                         value: String(f.globalTrayId),
                         label: `${f.label}: ${f.spoolName || f.traySubBrands || f.type} (${f.colorName})`,
                         meta: `${remainingLabel}${ftsBadge}`,
+                        nozzleId: slotNozzleShown && !f.isExternal ? f.extruderId : undefined,
                         rgba: f.color,
                         extraColors: f.extraColors,
                         effectType: f.effectType,

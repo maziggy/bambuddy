@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import threading
 from pathlib import Path
@@ -34,7 +35,10 @@ from backend.tests.integration.test_library_slice_api import (
 )
 
 
+@functools.cache
 def _output() -> bytes:
+    # Built once: a zip carries the time it was written, so two builds either
+    # side of a 2-second boundary differ in their bytes and nothing else.
     return _make_rotatable_3mf()
 
 

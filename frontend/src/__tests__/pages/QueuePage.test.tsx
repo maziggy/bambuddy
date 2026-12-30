@@ -2312,6 +2312,24 @@ describe('QueuePage', () => {
     });
   });
 
+  it.each([
+    [[true, true], true, 'External spool'],
+    [[true, false], false, 'External spool (some printers)'],
+    [[false, false], false, null],
+  ])('external-spool badge for alternatives %j (#4128)', async (flags, itemFlag, badge) => {
+    const variants = flags.map((external_spool_only, position) => ({
+      library_file_id: position + 1, filename: `f${position}.3mf`, target_model: ['A1', 'P1S'][position], position,
+      clears_plate: false, external_spool_only,
+    }));
+    server.use(...serveQueue([
+      { ...mockQueueItems[0], printer_id: null, external_spool_only: itemFlag, variants },
+    ] as MockItem[]));
+    render(<QueuePage />);
+    await screen.findByText('Test Print 1');
+    if (badge) expect(await screen.findByText(badge)).toBeInTheDocument();
+    else expect(screen.queryByText(/^External spool/)).not.toBeInTheDocument();
+  });
+
   describe('clears-plate badge on alternatives (#3576)', () => {
     const variant = (id: number, model: string, clears: boolean, position: number) => ({
       library_file_id: id, filename: `${model}.gcode.3mf`, target_model: model, position, clears_plate: clears,

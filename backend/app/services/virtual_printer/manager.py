@@ -22,7 +22,7 @@ from backend.app.models.virtual_printer import (
     normalize_vp_mode,
 )
 from backend.app.services import slicer_ams_pick
-from backend.app.services.bambu_mqtt import resolve_external_spools_in_mapping
+from backend.app.services.bambu_mqtt import rack_choice_from_nozzle_mapping, resolve_external_spools_in_mapping
 from backend.app.services.virtual_printer.bind_server import BindServer
 from backend.app.services.virtual_printer.camera_bridge import CHAMBER, RTSP, AcceptedCode, CameraBridge
 from backend.app.services.virtual_printer.certificate import CertificateService
@@ -32,6 +32,7 @@ from backend.app.services.virtual_printer.mqtt_server import SimpleMQTTServer
 from backend.app.services.virtual_printer.ssdp_server import SSDPProxy, VirtualPrinterSSDPServer
 from backend.app.services.virtual_printer.tcp_proxy import SlicerProxyManager
 from backend.app.utils.printer_models import is_nozzle_rack_model, model_rack_ams
+from backend.app.utils.threemf_tools import RackPlan, extract_rack_plan_from_3mf
 from backend.app.utils.tray_ids import TrayLayout
 
 if TYPE_CHECKING:
@@ -374,6 +375,9 @@ class VirtualPrinterInstance:
         # Per entry above: the highest slot id each queued plate prints, so a
         # late slicer AMS mapping is stamped only onto plates it reaches.
         self._recent_queue_item_reach: dict[str, dict[int, int]] = {}
+        # Each plate's rack plan, so a late slicer pick can become a rack
+        # choice per filament group too (#4165).
+        self._recent_queue_item_rack_plans: dict[str, dict[int, RackPlan]] = {}
 
         # Per-instance services
         self._proxy: SlicerProxyManager | None = None
@@ -566,6 +570,32 @@ class VirtualPrinterInstance:
         """
         return self.target_printer_id is not None or not is_nozzle_rack_model(self.model)
 
+    def _rack_plan_for(self, file_path: Path, plate_id: int | None) -> RackPlan | None:
+        """The plate's rack plan when this VP keeps a rack model's slicer pick."""
+        if not is_nozzle_rack_model(self.model) or not self._keeps_slicer_nozzle_mapping():
+            return None
+        return extract_rack_plan_from_3mf(file_path, plate_id=plate_id)
+
+    @staticmethod
+    def _nozzle_columns(nozzle_mapping: list | None, plan: RackPlan | None) -> dict[str, str | None]:
+        """Where the slicer's nozzle pick is stored on a queue item (#4165).
+
+        On a rack model it becomes the rack position per filament group,
+        which the print dialog shows and edits and the dispatch checks
+        against the live rack. Anything it cannot express that way stays
+        the slicer's mapping, sent as it came.
+        """
+        if nozzle_mapping is None:
+            return {"nozzle_mapping": None, "nozzle_rack_choice": None}
+        choice = (
+            rack_choice_from_nozzle_mapping(plan.slot_groups, plan.group_dicts(), nozzle_mapping)
+            if plan is not None
+            else None
+        )
+        if choice is not None:
+            return {"nozzle_mapping": None, "nozzle_rack_choice": json.dumps(choice)}
+        return {"nozzle_mapping": json.dumps(nozzle_mapping), "nozzle_rack_choice": None}
+
     def _keeps_slicer_use_ams(self) -> bool:
         """Whether the slicer's ``use_ams`` is stored on the queue item.
 
@@ -697,6 +727,7 @@ class VirtualPrinterInstance:
             return
         entry = self._recent_queue_items.get(stash_key)
         plate_reach = self._recent_queue_item_reach.pop(stash_key, {})
+        rack_plans = self._recent_queue_item_rack_plans.pop(stash_key, {})
         if entry is None:
             return
         queue_item_ids, committed_at = entry
@@ -733,6 +764,7 @@ class VirtualPrinterInstance:
                 patch[column] = bool(data[mqtt_field])
 
         # Same gate as in `_add_to_print_queue`.
+        late_nozzle_mapping: list | None = None
         raw = data.get("nozzle_mapping") if self._keeps_slicer_nozzle_mapping() else None
         if raw is not None:
             if isinstance(raw, str):
@@ -747,6 +779,7 @@ class VirtualPrinterInstance:
                     raw = None
             if raw is not None:
                 patch["nozzle_mapping"] = json.dumps(raw)
+                late_nozzle_mapping = raw
 
         # Same two gates as the immediate path in `_add_to_print_queue`: a
         # model-based VP has no live AMS layout for the slicer to have resolved
@@ -820,10 +853,20 @@ class VirtualPrinterInstance:
                             short_ids,
                         )
                 reached_ids = [i for i in eligible_ids if i not in short_ids]
+                # The nozzle pick is per plate on a rack model (#4165), so it
+                # is written item by item below rather than in the shared patch.
+                nozzle_patch = patch.pop("nozzle_mapping", None)
                 if patch and reached_ids:
                     await db.execute(
                         update(PrintQueueItem).where(PrintQueueItem.id.in_(reached_ids), *unclaimed).values(**patch)
                     )
+                if nozzle_patch is not None:
+                    for item_id in eligible_ids:
+                        await db.execute(
+                            update(PrintQueueItem)
+                            .where(PrintQueueItem.id == item_id, *unclaimed)
+                            .values(**self._nozzle_columns(late_nozzle_mapping, rack_plans.get(item_id)))
+                        )
                 short_patch = {k: v for k, v in patch.items() if k != "ams_mapping"}
                 if short_ids and short_patch:
                     await db.execute(
@@ -866,7 +909,7 @@ class VirtualPrinterInstance:
                     "[VP %s] Late slicer MQTT for %s — retroactively stamped %s onto queue item(s) %s%s",
                     self.name,
                     stash_key,
-                    sorted(patch.keys()),
+                    sorted([*patch.keys(), *(["nozzle_mapping"] if nozzle_patch is not None else [])]),
                     eligible_ids,
                     " and saved the slicer's AMS pick onto the archive" if ams_mapping_json is not None else "",
                 )
@@ -1197,7 +1240,7 @@ class VirtualPrinterInstance:
                 # positions name that printer's rack. An "Any <model>" VP leaves
                 # them to the dispatch, which resolves them against the rack of
                 # the printer it picks. See `_keeps_slicer_nozzle_mapping`.
-                nozzle_mapping_json: str | None = None
+                slicer_nozzle_mapping: list | None = None
                 if slicer_opts is not None and self._keeps_slicer_nozzle_mapping():
                     raw = slicer_opts.get("nozzle_mapping")
                     if raw is not None:
@@ -1217,11 +1260,11 @@ class VirtualPrinterInstance:
                                 )
                                 raw = None
                         if raw is not None:
-                            nozzle_mapping_json = json.dumps(raw)
+                            slicer_nozzle_mapping = raw
 
                 # Slicer's own live-resolved AMS-slot pick (see docstring on
                 # `_extract_slicer_ams_mapping_json`). Stamped onto every plate
-                # below, same treatment as nozzle_mapping_json above — when
+                # below, same treatment as slicer_nozzle_mapping above — when
                 # present it makes `_ensure_ams_mapping` skip its own
                 # type/color re-derivation entirely and dispatch use exactly
                 # the tray the slicer/user picked.
@@ -1345,7 +1388,10 @@ class VirtualPrinterInstance:
                     # upgraders keep the old behaviour by default.
                     queue_item_ids: list[int] = []
                     queue_item_reach: dict[int, int] = {}
+                    queue_item_rack_plans: dict[int, RackPlan] = {}
                     for offset, plate_id in enumerate(plate_ids, start=1):
+                        rack_plan = self._rack_plan_for(file_path, plate_id)
+                        nozzle_columns = self._nozzle_columns(slicer_nozzle_mapping, rack_plan)
                         required_filament_types_json: str | None = None
                         filament_overrides_json: str | None = None
                         requirements = extract_filament_requirements(file_path, plate_id)
@@ -1434,7 +1480,9 @@ class VirtualPrinterInstance:
                             # stamped on every plate so a multi-plate Send All keeps
                             # the same nozzle pick across plates rather than only the
                             # first one (mirrors the #1697 / #1188 per-plate loop fix).
-                            nozzle_mapping=nozzle_mapping_json,
+                            # Stored as a rack position per filament group where
+                            # the plate allows it (#4165).
+                            **nozzle_columns,
                             # Slicer's own live AMS-slot pick, when present —
                             # see `_extract_slicer_ams_mapping_json`.
                             ams_mapping=plate_ams_mapping_json,
@@ -1448,6 +1496,8 @@ class VirtualPrinterInstance:
                         await db.flush()  # populate queue_item.id before logging
                         queue_item_ids.append(queue_item.id)
                         queue_item_reach[queue_item.id] = plate_max_slot
+                        if rack_plan is not None:
+                            queue_item_rack_plans[queue_item.id] = rack_plan
                     await db.commit()
                     # Track the freshly-committed queue items so
                     # `on_print_command` can retroactively stamp slicer-side
@@ -1464,6 +1514,10 @@ class VirtualPrinterInstance:
                         k: v for k, v in self._recent_queue_item_reach.items() if k in self._recent_queue_items
                     }
                     self._recent_queue_item_reach[file_path.name] = queue_item_reach
+                    self._recent_queue_item_rack_plans = {
+                        k: v for k, v in self._recent_queue_item_rack_plans.items() if k in self._recent_queue_items
+                    }
+                    self._recent_queue_item_rack_plans[file_path.name] = queue_item_rack_plans
                     # Last-chance check: MQTT for this filename could have
                     # arrived during ANY await between the initial pop and
                     # now — wait_for itself, archive_print, db.flush,

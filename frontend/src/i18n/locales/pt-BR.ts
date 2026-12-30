@@ -2459,7 +2459,7 @@ export default {
       brightness: "Brilho",
       color: "Cor do destaque",
       spoolColor: "Usar cor do carretel",
-      hint: "Configure os LEDs por localização em Filamento → Armazenamento (URL do controlador, segmento, primeiro LED e número de LEDs). Quando vários carretéis correspondentes compartilham uma localização, ela acende na cor de destaque.",
+      hint: "Configure os LEDs por localização em Inventário → Armazenamento (URL do controlador, segmento, primeiro LED e número de LEDs). Quando vários carretéis correspondentes compartilham uma localização, ela acende na cor de destaque.",
       saved: "Configurações de destaque salvas",
       saveError: "Não foi possível salvar as configurações de destaque",
       loadError: "Não foi possível carregar as configurações de destaque.",

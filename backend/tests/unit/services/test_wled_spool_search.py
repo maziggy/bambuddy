@@ -173,8 +173,18 @@ def test_parse_hex_color_optional_returns_none_for_invalid_values():
     assert parse_hex_color_optional("ZZZZZZ") is None
 
 
-@pytest.mark.parametrize("rgb", [(0, 0, 0), (26, 26, 26), (51, 51, 51), (64, 64, 64)])
-def test_ensure_visible_spool_color_falls_back_for_near_black_neutrals(rgb):
+@pytest.mark.parametrize(
+    "rgb",
+    [
+        (0, 0, 0),
+        (26, 26, 26),
+        (51, 51, 51),
+        (64, 64, 64),
+        (10, 10, 12),  # very dark slight blue tint (#0A0A0C)
+        (20, 22, 26),  # very dark blue tint (#14161A)
+    ],
+)
+def test_ensure_visible_spool_color_falls_back_for_very_dark_colours(rgb):
     fallback = (0, 230, 118)
     assert ensure_visible_spool_color(rgb, fallback) == fallback
 
@@ -182,10 +192,10 @@ def test_ensure_visible_spool_color_falls_back_for_near_black_neutrals(rgb):
 @pytest.mark.parametrize(
     ("rgb", "expected"),
     [
-        ((60, 47, 31), (128, 100, 66)),  # dark brown keeps its hue, scaled up
-        ((64, 0, 0), (128, 0, 0)),
-        ((0, 0, 64), (0, 0, 128)),
-        ((17, 34, 51), (43, 85, 128)),
+        ((96, 72, 48), (128, 96, 64)),  # dark brown keeps its hue, scaled up
+        ((80, 0, 0), (128, 0, 0)),
+        ((0, 0, 80), (0, 0, 128)),
+        ((34, 52, 68), (64, 98, 128)),
     ],
 )
 def test_ensure_visible_spool_color_raises_minimum_brightness(rgb, expected):
@@ -240,13 +250,13 @@ def test_build_highlight_plan_spool_colour_uses_rgba_with_fallback():
         make_location(3, "C", first_led=2, led_count=1),
     ]
     spools = [
-        SpoolRef(1, 1, "112233FF"),
+        SpoolRef(1, 1, "223344FF"),
         SpoolRef(2, 2, None),
         SpoolRef(3, 3, "nope"),
     ]
     plan = build_highlight_plan(make_config(spool_color=True), spools, locations)
     assert len(plan.segments) == 1  # all three locations share segment 0
-    assert [item.rgb for item in plan.segments[0].ranges] == [(43, 85, 128), (0, 230, 118), (0, 230, 118)]
+    assert [item.rgb for item in plan.segments[0].ranges] == [(64, 96, 128), (0, 230, 118), (0, 230, 118)]
 
 
 def test_build_highlight_plan_falls_back_for_black_and_boosts_dark_spool_colours():
@@ -258,7 +268,7 @@ def test_build_highlight_plan_falls_back_for_black_and_boosts_dark_spool_colours
     spools = [
         SpoolRef(1, 1, "000000FF"),
         SpoolRef(2, 2, "282828FF"),
-        SpoolRef(3, 3, "000040FF"),
+        SpoolRef(3, 3, "000060FF"),
     ]
     plan = build_highlight_plan(make_config(spool_color=True, color="#FFFF00"), spools, locations)
     assert [item.rgb for item in plan.segments[0].ranges] == [
@@ -270,7 +280,7 @@ def test_build_highlight_plan_falls_back_for_black_and_boosts_dark_spool_colours
 
 def test_build_highlight_plan_applies_user_brightness_after_visible_spool_colour():
     location = make_location(1, "A", first_led=0, led_count=1)
-    spool = SpoolRef(1, 1, "000040FF")
+    spool = SpoolRef(1, 1, "000060FF")
     config = make_config(spool_color=True, brightness=50)
     plan = build_highlight_plan(config, [spool], [location])
     assert plan.segments[0].ranges[0].rgb == (0, 0, 128)
@@ -479,6 +489,31 @@ class Recorder:
         raise AssertionError(f"segment {segment_id} not in {frame}")
 
 
+class GatedTransport(httpx.AsyncBaseTransport):
+    """Holds the first LED frame request open to simulate WLED still answering."""
+
+    def __init__(self) -> None:
+        self.requests: list[tuple[str, str, dict | None]] = []
+        self.first_frame_started = asyncio.Event()
+        self.release_first = asyncio.Event()
+        self._frames = 0
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content) if request.content else None
+        self.requests.append((request.method, request.url.path, payload))
+        if (
+            request.method == "POST"
+            and request.url.path == "/json/state"
+            and isinstance(payload, dict)
+            and any("i" in seg for seg in payload.get("seg", []))
+        ):
+            self._frames += 1
+            if self._frames == 1:
+                self.first_frame_started.set()
+                await self.release_first.wait()
+        return httpx.Response(200, json={"success": True}, request=request)
+
+
 @pytest.fixture
 async def make_manager():
     created: list[tuple[WLEDSpoolSearchManager, httpx.AsyncClient]] = []
@@ -674,6 +709,42 @@ async def test_manager_debounces_rapid_search_changes(make_manager):
     assert recorder.states.count({"on": True, "tt": 0}) == 1
 
 
+async def test_manager_remembers_lit_span_when_second_search_arrives_before_first_answer():
+    transport = GatedTransport()
+    client = httpx.AsyncClient(transport=transport)
+    manager = WLEDSpoolSearchManager(client=client, debounce_seconds=0.01, tick_seconds=0.01)
+    locations = [
+        make_location(1, "A", segment=0, first_led=0, led_count=2),
+        make_location(2, "B", segment=0, first_led=10, led_count=2),
+    ]
+    try:
+        manager.configure(make_config())
+        manager.set_search([1], [SpoolRef(1, 1, None)], locations)
+        await asyncio.wait_for(transport.first_frame_started.wait(), timeout=2.0)
+        # A second search arrives while WLED is still answering the first frame.
+        manager.set_search([2], [SpoolRef(2, 2, None)], locations)
+
+        def frame_requests() -> list[dict]:
+            return [
+                payload
+                for method, path, payload in transport.requests
+                if method == "POST"
+                and path == "/json/state"
+                and isinstance(payload, dict)
+                and any("i" in seg for seg in payload.get("seg", []))
+            ]
+
+        assert await wait_for(lambda: len(frame_requests()) >= 2)
+        seg = next(entry for entry in frame_requests()[-1]["seg"] if entry.get("id") == 0)
+        # LEDs 0..1 lit/possibly lit by the first unanswered search are cleared
+        # before LEDs 10..11 of the second search light up.
+        assert seg["i"] == [0, *["000000"] * 10, *["00E676"] * 2]
+    finally:
+        transport.release_first.set()
+        await manager.shutdown()
+        await client.aclose()
+
+
 async def test_manager_expires_highlight_server_side(make_manager):
     recorder = Recorder()
     manager = make_manager(recorder, expiry_seconds=0.12)
@@ -700,27 +771,41 @@ async def test_manager_expires_highlight_server_side(make_manager):
 
 async def test_manager_refresh_extends_expiry_without_resending(make_manager):
     recorder = Recorder()
-    manager = make_manager(recorder, expiry_seconds=0.18)
+    expiry = 0.5
+    manager = make_manager(recorder, expiry_seconds=expiry)
     manager.configure(make_config())
     location = make_location(1, first_led=0, led_count=2)
     spool = SpoolRef(1, 1, None)
+    loop = asyncio.get_running_loop()
+    started = loop.time()
 
     manager.set_search([1], [spool], [location])
     assert await wait_for(lambda: bool(recorder.led_frames))
     frames_after_first = len(recorder.led_frames)
-    await asyncio.sleep(0.1)
+    await asyncio.sleep(expiry * 0.5)
+    refreshed = loop.time()
     # The inventory page refreshes the same search; no frame is sent again.
     summary = manager.set_search([1], [spool], [location])
     assert summary.active is True
-    await asyncio.sleep(0.04)
+    assert len(recorder.led_frames) == frames_after_first
+
+    # Wait until the original expiry time has passed, but before the refreshed
+    # one: the highlight must still be active and no unfreeze sent.
+    remaining = started + expiry + 0.06 - loop.time()
+    if remaining > 0:
+        await asyncio.sleep(remaining)
+    assert loop.time() - started > expiry
+    assert loop.time() - refreshed < expiry
+    assert manager.summary().active is True
     assert len(recorder.led_frames) == frames_after_first
     assert not any(state == {"seg": [{"id": 0, "frz": False}]} for state in recorder.states)
-    # After the original expiry would have passed, the refresh keeps it alive,
-    # then the new expiry still fires.
+
+    # Then the extended expiry still fires.
     assert await wait_for(
         lambda: bool(recorder.states) and recorder.states[-1] == {"seg": [{"id": 0, "frz": False}]},
-        timeout=1.0,
+        timeout=2.0,
     )
+    assert manager.summary().active is False
 
 
 async def test_manager_new_search_resets_expiry_and_old_timer_does_not_clear_it(make_manager):

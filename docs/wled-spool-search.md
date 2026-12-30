@@ -60,12 +60,11 @@ Under **Settings → WLED → Spool search highlighting**:
 - **Brightness** – 0–100 %.
 - **Highlight colour** – used for every highlighted location by default.
 - **Use spool colour** – a location with exactly one matching spool lights up
-  in that spool's filament colour (`rgba` from Bambuddy). Black and near-black
-  neutral spool colours fall back to the highlight colour; other very dark
-  spool colours are raised to a minimum brightness while keeping their hue.
-  The configured brightness is applied afterwards. When several matching
-  spools share the same location, the location uses the fixed highlight colour
-  instead.
+  in that spool's filament colour (`rgba` from Bambuddy). Very dark spool
+  colours fall back to the highlight colour; other dark spool colours are
+  raised to a minimum brightness while keeping their hue. The configured
+  brightness is applied afterwards. When several matching spools share the
+  same location, the location uses the fixed highlight colour instead.
 
 ## 4. Behaviour during search
 

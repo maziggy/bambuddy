@@ -2459,7 +2459,7 @@ export default {
       brightness: "亮度",
       color: "高亮颜色",
       spoolColor: "使用料盘颜色",
-      hint: "请在 Filament → 存放 中为每个存储位置配置 LED（控制器地址、段、起始 LED 和 LED 数量）。当多个匹配的料盘共用同一位置时，该位置以高亮颜色点亮。",
+      hint: "请在 耗材 → 存放 中为每个存储位置配置 LED（控制器地址、段、起始 LED 和 LED 数量）。当多个匹配的料盘共用同一位置时，该位置以高亮颜色点亮。",
       saved: "料盘搜索设置已保存",
       saveError: "无法保存料盘搜索设置",
       loadError: "无法加载料盘搜索设置。",

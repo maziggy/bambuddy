@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from backend.app.main import initialize_wled_printers
+from backend.app.main import initialize_wled_printers, initialize_wled_spool_search
 from backend.app.services.wled import WLEDManager
 
 
@@ -46,3 +46,32 @@ async def test_startup_skips_missing_disabled_and_unmapped_wled_configs():
         await initialize_wled_printers(db)
     assert all(runtime.send_task is None for runtime in manager._runtime.values())
     assert manager._client is None
+
+
+@pytest.mark.asyncio
+async def test_startup_loads_saved_wled_spool_search_config():
+    from backend.app.models.settings import Settings
+    from backend.app.schemas.wled_spool_search import WLEDSpoolSearchConfig
+
+    saved = WLEDSpoolSearchConfig(enabled=True, brightness=35, color="#112233", spool_color=True)
+    db = MagicMock()
+    result = MagicMock()
+    result.scalar_one_or_none.return_value = Settings(
+        key="wled_spool_search_config",
+        value=saved.model_dump_json(),
+    )
+    db.execute = AsyncMock(return_value=result)
+    manager = MagicMock()
+    with patch("backend.app.main.wled_spool_search_manager", manager):
+        await initialize_wled_spool_search(db)
+    manager.configure.assert_called_once_with(saved)
+
+
+def test_lifespan_initializes_and_shuts_down_wled_spool_search():
+    import inspect
+
+    from backend.app.main import lifespan
+
+    source = inspect.getsource(lifespan)
+    assert "await initialize_wled_spool_search(db)" in source
+    assert "await wled_spool_search_manager.shutdown()" in source

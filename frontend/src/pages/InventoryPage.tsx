@@ -1549,6 +1549,9 @@ function InventoryPage({
   const wledHighlightSentRef = useRef(false);
   useEffect(() => {
     if (wledHighlightSpools.length === 0) {
+      // The highlight is shared between tabs. A page that has not sent a
+      // highlight must not clear another tab's active highlight.
+      if (!wledHighlightSentRef.current) return;
       const timer = window.setTimeout(() => {
         wledHighlightSentRef.current = false;
         api.highlightWledSpools([]).catch(() => {});

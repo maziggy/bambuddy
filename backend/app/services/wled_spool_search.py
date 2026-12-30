@@ -48,12 +48,12 @@ MAX_COLORS_PER_REQUEST = 256
 # Clear the highlight server-side after this many seconds without an update.
 DEFAULT_EXPIRY_SECONDS = 120.0
 DEFAULT_HIGHLIGHT_RGB: tuple[int, int, int] = (0x00, 0xE6, 0x76)
-# Spool colours on LEDs: black/near-black neutral colours are invisible (or
-# only a dull grey) through a diffuser, so they use the highlight colour.
-# Other dark spool colours are raised to this minimum max channel (preserving
-# hue and saturation) before the user-configured brightness is applied.
+# Spool colours on LEDs: very dark colours (whatever their saturation) are
+# invisible (or only a dull glow) through a diffuser, so they use the highlight
+# colour. Other dark spool colours are raised to this minimum max channel
+# (preserving hue and saturation) before the user-configured brightness is
+# applied.
 NEAR_BLACK_MAX_CHANNEL = 64
-NEAR_BLACK_MAX_SATURATION = 0.15
 MIN_VISIBLE_MAX_CHANNEL = 128
 
 
@@ -83,7 +83,7 @@ def parse_hex_color(value: str | None, fallback: tuple[int, int, int]) -> tuple[
 def ensure_visible_spool_color(rgb: tuple[int, int, int], fallback: tuple[int, int, int]) -> tuple[int, int, int]:
     """Make a spool colour visible on LEDs without changing bright colours.
 
-    * Black and near-black neutral (grey) spool colours fall back to the
+    * Very dark spool colours (whatever their saturation) fall back to the
       configured highlight colour.
     * Other dark colours are scaled up to ``MIN_VISIBLE_MAX_CHANNEL`` on their
       brightest channel, keeping hue and saturation.
@@ -91,11 +91,7 @@ def ensure_visible_spool_color(rgb: tuple[int, int, int], fallback: tuple[int, i
       applied later by :func:`scale_color`.
     """
     high = max(rgb)
-    low = min(rgb)
-    if high == 0:
-        return fallback
-    saturation = (high - low) / high
-    if high <= NEAR_BLACK_MAX_CHANNEL and saturation <= NEAR_BLACK_MAX_SATURATION:
+    if high <= NEAR_BLACK_MAX_CHANNEL:
         return fallback
     if high < MIN_VISIBLE_MAX_CHANNEL:
         scale = MIN_VISIBLE_MAX_CHANNEL / high
@@ -533,10 +529,18 @@ class WLEDSpoolSearchManager:
             if url not in self._powered_on:
                 payloads.append({"on": True, "tt": 0})
             payloads.extend(frames)
-            # Remember the segments before sending: if the request is cancelled
-            # half-way we still unfreeze them when the search is cleared.
+            # Remember the segments and spans before sending: if the request is
+            # cancelled half-way (e.g. a new search arrives) or a later chunk
+            # fails, LEDs that were already lit must still be cleared by the
+            # next search. Keep the older span included until the update has
+            # succeeded.
             for segment in segments:
                 self._touched.add((url, segment.segment_id))
+            for key, span in new_spans.items():
+                previous = self._lit_spans.get(key)
+                if previous is not None:
+                    span = (min(previous[0], span[0]), max(previous[1], span[1]))
+                self._lit_spans[key] = span
         if not payloads:
             return
 
@@ -551,7 +555,8 @@ class WLEDSpoolSearchManager:
                 self._touched.discard((url, segment_id))
                 self._lit_spans.pop((url, segment_id), None)
             if need_frames:
-                self._lit_spans.update(new_spans)
+                for key, span in new_spans.items():
+                    self._lit_spans[key] = span
                 self._powered_on.add(url)
                 synced.add(url)
             if not segments and not any(u == url for u, _segment in self._touched):

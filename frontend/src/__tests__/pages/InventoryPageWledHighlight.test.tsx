@@ -6,8 +6,8 @@
  *  - an empty result set (or clearing the search) posts an empty list,
  *  - leaving the page releases an active highlight immediately.
  */
-import { describe, it, expect, afterEach } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { render } from '../utils';
@@ -187,12 +187,40 @@ describe('InventoryPage WLED highlight wiring', () => {
     expect(calls[calls.length - 1]).toEqual([]);
   });
 
-  it('does not post a non-empty highlight before the user searches', async () => {
+  it('does not post before the user searches', async () => {
     const { calls, payloads } = setup();
     render(<InventoryPageRouter />);
     await screen.findByPlaceholderText('Search spools...');
-    await waitFor(() => expect(calls).toEqual([[]]));
-    expect(calls.flat()).toEqual([]);
-    expect(payloads.every((spools) => spools.length === 0)).toBe(true);
+    await waitFor(() => expect(screen.getAllByText('Sunlu').length).toBeGreaterThan(0));
+    // Give the empty-highlight debounce time to fire if it were sent.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(calls).toEqual([]);
+    expect(payloads).toEqual([]);
+  });
+
+  it('refreshes the same spools after 60 seconds while a search stays open', async () => {
+    const { calls, payloads } = setup();
+    const view = render(<InventoryPageRouter />);
+    const search = await screen.findByPlaceholderText('Search spools...');
+    await waitFor(() => expect(screen.getAllByText('Sunlu').length).toBeGreaterThan(0));
+
+    vi.useFakeTimers();
+    try {
+      fireEvent.change(search, { target: { value: 'PLA' } });
+      await vi.advanceTimersByTimeAsync(180);
+      expect(calls).toContainEqual([1, 3]);
+      const firstPayload = payloads[payloads.length - 1];
+      const countBeforeRefresh = calls.length;
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(calls.length).toBe(countBeforeRefresh + 1);
+      expect(calls[calls.length - 1]).toEqual([1, 3]);
+      expect(payloads[payloads.length - 1]).toEqual(firstPayload);
+    } finally {
+      view.unmount();
+      vi.useRealTimers();
+    }
   });
 });

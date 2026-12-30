@@ -290,6 +290,49 @@ async def test_location_wled_config_validation(async_client: AsyncClient, wled):
     assert stored["wled_config"] is None
 
 
+@pytest.mark.asyncio
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "bad_config",
+    [
+        {"url": "ftp://wled.local", "segment": 99, "first_led": -1, "led_count": 0},
+        "not-a-config",
+    ],
+)
+async def test_invalid_stored_location_wled_config_is_ignored(async_client: AsyncClient, wled, db_session, bad_config):
+    _manager, recorder = wled
+    from sqlalchemy import select
+
+    from backend.app.models.location import Location
+
+    location = await create_location(async_client, "Broken WLED")
+    spool = await create_spool(async_client, "PLA", location["id"])
+    row = (await db_session.execute(select(Location).where(Location.id == location["id"]))).scalar_one()
+    row.wled_config = bad_config
+    await db_session.commit()
+
+    listed = await async_client.get(LOCATIONS)
+    assert listed.status_code == 200
+    stored = next(loc for loc in listed.json() if loc["id"] == location["id"])
+    assert stored["wled_config"] is None
+
+    saved = await async_client.put(f"{BASE}/config", json=config_payload())
+    assert saved.status_code == 200
+    response = await async_client.post(
+        f"{BASE}/highlight",
+        json={"spools": [{"id": spool["id"], "location_id": location["id"], "rgba": "FF0000FF"}]},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "active": False,
+        "matched_spools": 1,
+        "located_spools": 0,
+        "locations": [],
+    }
+    await asyncio.sleep(0.04)
+    assert recorder.requests == []
+
+
 # ── Highlighting ─────────────────────────────────────────────────────────────
 
 

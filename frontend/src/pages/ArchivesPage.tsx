@@ -328,6 +328,13 @@ function ArchiveCard({
           wearCost: archive.total_wear_cost ?? null,
         }
       : null;
+  // How far the latest print was from its estimate (#4100): 0.5 = took 50%
+  // longer, -0.5 = took half the time. No badge without a time_accuracy, which
+  // the backend leaves out when the times can't be compared.
+  const timeDeviation =
+    archive.time_accuracy && archive.actual_time_seconds && archive.time_estimate_seconds
+      ? (archive.actual_time_seconds - archive.time_estimate_seconds) / archive.time_estimate_seconds
+      : null;
   const [showReprint, setShowReprint] = useState(false);
   // Post-print outcome confirmation dialog (#1898)
   const [showConfirmOutcome, setShowConfirmOutcome] = useState(false);
@@ -1328,15 +1335,15 @@ function ArchiveCard({
             }>
               <Clock className="w-3 h-3" />
               {formatDuration(archive.actual_time_seconds || archive.print_time_seconds || 0)}
-              {archive.time_accuracy && (
+              {timeDeviation != null && (
                 <span className={`text-[10px] px-1 rounded ${
-                  archive.time_accuracy >= 95 && archive.time_accuracy <= 105
+                  Math.abs(timeDeviation) <= 0.05
                     ? 'bg-bambu-green/20 text-bambu-green'
-                    : archive.time_accuracy > 105
+                    : timeDeviation < 0
                       ? 'bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-400'
                       : 'bg-orange-100 dark:bg-orange-500/20 text-orange-700 dark:text-orange-400'
                 }`}>
-                  {archive.time_accuracy > 100 ? '+' : ''}{(archive.time_accuracy - 100).toFixed(0)}%
+                  {timeDeviation > 0 ? '+' : ''}{(timeDeviation * 100).toFixed(0)}%
                 </span>
               )}
             </div>

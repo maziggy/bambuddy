@@ -6425,7 +6425,7 @@ class PrintScheduler:
             return (
                 bool(force_overrides)
                 and printer_id not in short_ids
-                and not self._missing_force_color_pairs(printer_id, force_overrides)
+                and not self._missing_force_color_pairs(printer_id, force_overrides, external_only=external_only)
             )
 
         def flag_no_stock(names: set[str], marked: set[TodoFilament]) -> None:

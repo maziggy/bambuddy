@@ -137,6 +137,22 @@ class TestMatcher:
         assert set(holds) == {2, 3}
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("external_only", [False, True])
+    async def test_a_refused_printers_ams_does_not_count_for_an_external_spool_job(self, ctx, external_only):
+        # X1C-1 has the red in its AMS only, where a job set to "External spool only" (#4128) finds none.
+        taken: list[str] = []
+        await self._find(
+            ctx,
+            idle=lambda pid: True,
+            exclude={1},
+            refused_uploads={1: None},
+            colour_on_taken=taken,
+            external_only=external_only,
+        )
+
+        assert taken == ([] if external_only else ["X1C-1"])
+
+    @pytest.mark.asyncio
     async def test_a_printer_busy_in_this_pass_counts_as_busy(self, ctx):
         (printer_id, reason), holds, _ = await self._find(ctx, idle=lambda pid: True, exclude={1})
 

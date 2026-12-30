@@ -48,23 +48,60 @@ MAX_COLORS_PER_REQUEST = 256
 # Clear the highlight server-side after this many seconds without an update.
 DEFAULT_EXPIRY_SECONDS = 120.0
 DEFAULT_HIGHLIGHT_RGB: tuple[int, int, int] = (0x00, 0xE6, 0x76)
+# Spool colours on LEDs: black/near-black neutral colours are invisible (or
+# only a dull grey) through a diffuser, so they use the highlight colour.
+# Other dark spool colours are raised to this minimum max channel (preserving
+# hue and saturation) before the user-configured brightness is applied.
+NEAR_BLACK_MAX_CHANNEL = 64
+NEAR_BLACK_MAX_SATURATION = 0.15
+MIN_VISIBLE_MAX_CHANNEL = 128
 
 
 # ── Colours ──────────────────────────────────────────────────────────────────
 
 
-def parse_hex_color(value: str | None, fallback: tuple[int, int, int]) -> tuple[int, int, int]:
+def parse_hex_color_optional(value: str | None) -> tuple[int, int, int] | None:
     """Parse ``#RRGGBB`` or ``RRGGBBAA`` (Bambuddy rgba) into RGB bytes."""
     if not value:
-        return fallback
+        return None
     text = value.strip().lstrip("#")
     if len(text) < 6:
-        return fallback
+        return None
     text = text[:6]
     try:
         return int(text[0:2], 16), int(text[2:4], 16), int(text[4:6], 16)
     except ValueError:
+        return None
+
+
+def parse_hex_color(value: str | None, fallback: tuple[int, int, int]) -> tuple[int, int, int]:
+    """Parse a colour, returning *fallback* when it is missing or invalid."""
+    parsed = parse_hex_color_optional(value)
+    return parsed if parsed is not None else fallback
+
+
+def ensure_visible_spool_color(rgb: tuple[int, int, int], fallback: tuple[int, int, int]) -> tuple[int, int, int]:
+    """Make a spool colour visible on LEDs without changing bright colours.
+
+    * Black and near-black neutral (grey) spool colours fall back to the
+      configured highlight colour.
+    * Other dark colours are scaled up to ``MIN_VISIBLE_MAX_CHANNEL`` on their
+      brightest channel, keeping hue and saturation.
+    * Bright colours are returned unchanged. The configured brightness is
+      applied later by :func:`scale_color`.
+    """
+    high = max(rgb)
+    low = min(rgb)
+    if high == 0:
         return fallback
+    saturation = (high - low) / high
+    if high <= NEAR_BLACK_MAX_CHANNEL and saturation <= NEAR_BLACK_MAX_SATURATION:
+        return fallback
+    if high < MIN_VISIBLE_MAX_CHANNEL:
+        scale = MIN_VISIBLE_MAX_CHANNEL / high
+        r, g, b = (min(255, int(round(channel * scale))) for channel in rgb)
+        return (r, g, b)
+    return rgb
 
 
 def scale_color(rgb: tuple[int, int, int], brightness: int) -> str:
@@ -150,7 +187,8 @@ def build_highlight_plan(
         matched_ids = {spool.id for spool in matched}
         if config.spool_color and len(matched_ids) == 1:
             only = next(spool for spool in matched if spool.id in matched_ids)
-            rgb = parse_hex_color(only.rgba, highlight_rgb)
+            spool_rgb = parse_hex_color_optional(only.rgba)
+            rgb = highlight_rgb if spool_rgb is None else ensure_visible_spool_color(spool_rgb, highlight_rgb)
         else:
             # Fixed colour, also when several matching spools share this
             # location (no picking one spool's colour).

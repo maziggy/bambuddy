@@ -17,7 +17,9 @@ from backend.app.services.wled_spool_search import (
     WLEDSpoolSearchManager,
     build_highlight_plan,
     build_update_payloads,
+    ensure_visible_spool_color,
     parse_hex_color,
+    parse_hex_color_optional,
     render_segment,
     scale_color,
 )
@@ -162,6 +164,39 @@ def test_parse_hex_color_accepts_rgb_rgba_and_falls_back():
     assert parse_hex_color("ZZZZZZ", fallback) == fallback
 
 
+def test_parse_hex_color_optional_returns_none_for_invalid_values():
+    assert parse_hex_color_optional("#00E676") == (0, 230, 118)
+    assert parse_hex_color_optional("FF0000FF") == (255, 0, 0)
+    assert parse_hex_color_optional(None) is None
+    assert parse_hex_color_optional("") is None
+    assert parse_hex_color_optional("#12") is None
+    assert parse_hex_color_optional("ZZZZZZ") is None
+
+
+@pytest.mark.parametrize("rgb", [(0, 0, 0), (26, 26, 26), (51, 51, 51), (64, 64, 64)])
+def test_ensure_visible_spool_color_falls_back_for_near_black_neutrals(rgb):
+    fallback = (0, 230, 118)
+    assert ensure_visible_spool_color(rgb, fallback) == fallback
+
+
+@pytest.mark.parametrize(
+    ("rgb", "expected"),
+    [
+        ((60, 47, 31), (128, 100, 66)),  # dark brown keeps its hue, scaled up
+        ((64, 0, 0), (128, 0, 0)),
+        ((0, 0, 64), (0, 0, 128)),
+        ((17, 34, 51), (43, 85, 128)),
+    ],
+)
+def test_ensure_visible_spool_color_raises_minimum_brightness(rgb, expected):
+    assert ensure_visible_spool_color(rgb, (0, 230, 118)) == expected
+
+
+@pytest.mark.parametrize("rgb", [(0, 230, 118), (255, 0, 0), (128, 128, 128), (230, 230, 230)])
+def test_ensure_visible_spool_color_keeps_bright_colours(rgb):
+    assert ensure_visible_spool_color(rgb, (0, 230, 118)) == rgb
+
+
 def test_scale_color_applies_brightness():
     assert scale_color((0, 230, 118), 100) == "00E676"
     assert scale_color((0, 230, 118), 50) == "00733B"
@@ -211,7 +246,37 @@ def test_build_highlight_plan_spool_colour_uses_rgba_with_fallback():
     ]
     plan = build_highlight_plan(make_config(spool_color=True), spools, locations)
     assert len(plan.segments) == 1  # all three locations share segment 0
-    assert [item.rgb for item in plan.segments[0].ranges] == [(17, 34, 51), (0, 230, 118), (0, 230, 118)]
+    assert [item.rgb for item in plan.segments[0].ranges] == [(43, 85, 128), (0, 230, 118), (0, 230, 118)]
+
+
+def test_build_highlight_plan_falls_back_for_black_and_boosts_dark_spool_colours():
+    locations = [
+        make_location(1, "A", first_led=0, led_count=1),
+        make_location(2, "B", first_led=1, led_count=1),
+        make_location(3, "C", first_led=2, led_count=1),
+    ]
+    spools = [
+        SpoolRef(1, 1, "000000FF"),
+        SpoolRef(2, 2, "282828FF"),
+        SpoolRef(3, 3, "000040FF"),
+    ]
+    plan = build_highlight_plan(make_config(spool_color=True, color="#FFFF00"), spools, locations)
+    assert [item.rgb for item in plan.segments[0].ranges] == [
+        (255, 255, 0),
+        (255, 255, 0),
+        (0, 0, 128),
+    ]
+
+
+def test_build_highlight_plan_applies_user_brightness_after_visible_spool_colour():
+    location = make_location(1, "A", first_led=0, led_count=1)
+    spool = SpoolRef(1, 1, "000040FF")
+    config = make_config(spool_color=True, brightness=50)
+    plan = build_highlight_plan(config, [spool], [location])
+    assert plan.segments[0].ranges[0].rgb == (0, 0, 128)
+    span, chunks = render_segment(plan.segments[0], config, None)
+    assert span == (0, 1)
+    assert chunks == [(0, ["000040"])]
 
 
 def test_build_highlight_plan_multiple_spools_in_one_location_use_fixed_colour():
@@ -396,7 +461,11 @@ class Recorder:
 
     @property
     def states(self) -> list[dict]:
-        return [payload for method, path, payload in self.requests if method == "POST" and path == "/json/state"]
+        return [
+            payload
+            for method, path, payload in self.requests
+            if method == "POST" and path == "/json/state" and payload is not None
+        ]
 
     @property
     def led_frames(self) -> list[dict]:

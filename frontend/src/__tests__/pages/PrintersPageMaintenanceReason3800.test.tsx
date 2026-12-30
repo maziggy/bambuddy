@@ -3,7 +3,7 @@
  * mode, shown on its card and editable in the Edit Printer dialog.
  */
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
@@ -62,6 +62,7 @@ describe('PrintersPage - reason for maintenance mode (#3800)', () => {
   beforeEach(() => {
     saved = [];
     localStorage.clear();
+    vi.mocked(localStorage.getItem).mockReturnValue(null);
   });
 
   it('asks for a reason when an idle printer enters the mode, and shows it on the card', async () => {
@@ -98,9 +99,37 @@ describe('PrintersPage - reason for maintenance mode (#3800)', () => {
     await openMenu();
     await userEvent.click(await screen.findByRole('button', { name: 'Enter maintenance mode' }));
     expect(dialog().getByText('Enter maintenance mode mid-print?')).toBeInTheDocument();
+    expect(
+      dialog().getByText(/is currently printing.*stop progress tracking and completion notifications for this job/),
+    ).toBeInTheDocument();
     await userEvent.type(dialog().getByLabelText('Reason (optional)'), REASON);
     await userEvent.click(dialog().getByRole('button', { name: 'Enter maintenance mode' }));
     await waitFor(() => expect(saved).toEqual([{ is_active: false, maintenance_reason: REASON }]));
+  });
+
+  it('keeps a typed reason when the click lands outside the dialog', async () => {
+    mockPrinter({});
+    await openMenu();
+    await userEvent.click(await screen.findByRole('button', { name: 'Enter maintenance mode' }));
+    const backdrop = () => document.querySelector<HTMLElement>('[data-confirm-modal]');
+    await userEvent.type(dialog().getByLabelText('Reason (optional)'), REASON);
+    await userEvent.click(backdrop()!);
+    expect(dialog().getByLabelText('Reason (optional)')).toHaveValue(REASON);
+
+    // Nothing to lose without one: the click closes the dialog, as in other dialogs.
+    await userEvent.clear(dialog().getByLabelText('Reason (optional)'));
+    await userEvent.click(backdrop()!);
+    expect(backdrop()).toBeNull();
+    expect(saved).toEqual([]);
+  });
+
+  it('shows the reason after "Maintenance" on the compact card', async () => {
+    // The harness's localStorage is a stub, so it has to be taught the card size.
+    vi.mocked(localStorage.getItem).mockImplementation((key) => (key === 'printerCardSize' ? '1' : null));
+    mockPrinter({ is_active: false, maintenance_reason: REASON });
+    render(<PrintersPage />);
+    const text = await screen.findByText(`Maintenance: ${REASON}`);
+    expect(text.parentElement).toHaveAttribute('title', REASON);
   });
 
   it('leaves the clearing to the server when the printer goes back into service', async () => {

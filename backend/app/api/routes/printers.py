@@ -389,6 +389,7 @@ async def get_inventory_filaments(
 async def get_available_filaments(
     model: str = Query(..., description="Target printer model"),
     location: str | None = Query(None, description="Optional location filter"),
+    external_only: bool = Query(False, description="Only filaments on external spools"),
     _=RequirePermissionIfAuthEnabled(Permission.QUEUE_CREATE),
     printer_scope: PrinterScope = RequestPrinterScope,
     db: AsyncSession = Depends(get_db, scope="function"),
@@ -399,7 +400,9 @@ async def get_available_filaments(
     """
     from backend.app.services.loaded_filaments import loaded_filaments
 
-    return await loaded_filaments(db, model, location=location, allows=printer_scope.allows)
+    return await loaded_filaments(
+        db, model, location=location, allows=printer_scope.allows, external_only=external_only
+    )
 
 
 @router.get("/developer-mode-warnings")

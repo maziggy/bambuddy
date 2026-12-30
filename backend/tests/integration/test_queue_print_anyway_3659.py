@@ -70,7 +70,7 @@ def _deficit_on(short_ids: set[int]):
     return deficit
 
 
-def _patches(deficit, missing_types=lambda _pid, _types: []):
+def _patches(deficit, missing_types=lambda _pid, _types, **_: []):
     return [
         patch("backend.app.services.print_scheduler.compute_deficit_for_queue_item", side_effect=deficit),
         patch.object(scheduler, "_compute_ams_mapping_for_printer", AsyncMock(return_value=[0])),
@@ -134,7 +134,7 @@ async def test_a_printer_without_the_filament_is_not_listed(async_client, db_ses
     item = await _model_job(db_session, archive.id, required_filament_types='["PLA"]')
     p_deficit, p_mapping, _ = _patches(_deficit_on({left.id, right.id}))
     p_types = patch.object(
-        scheduler, "_get_missing_filament_types", side_effect=lambda pid, _t: ["PLA"] if pid == right.id else []
+        scheduler, "_get_missing_filament_types", side_effect=lambda pid, _t, **_: ["PLA"] if pid == right.id else []
     )
 
     with p_deficit, p_mapping, p_types:

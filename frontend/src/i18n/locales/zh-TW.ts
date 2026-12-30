@@ -562,6 +562,7 @@ export default {
     nozzleFilament: '耗材',
     nozzleWear: '磨損',
     nozzlePrintTime: '列印時長',
+    nozzleSwapCount: '切換次數',
     nozzleMaxTemp: '最高溫度',
     nozzleSerial: '序列號',
     nozzleHardenedSteel: '硬化鋼',

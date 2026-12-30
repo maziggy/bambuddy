@@ -567,6 +567,7 @@ export default {
     nozzleFilament: 'Filament',
     nozzleWear: 'Opotřebení',
     nozzlePrintTime: 'Doba tisku',
+    nozzleSwapCount: 'Počet výměn',
     nozzleMaxTemp: 'Max. teplota',
     nozzleSerial: 'Sériové číslo',
     nozzleHardenedSteel: 'Kalená ocel',

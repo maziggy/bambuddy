@@ -704,6 +704,7 @@ export interface NozzleRackSlot {
   nozzle_diameter: string;
   wear: number | null;
   print_time_s?: number | null;  // H2C: seconds this nozzle has printed (#1908); null when not reported
+  swap_count?: number | null;  // P3C: times this nozzle was swapped (#4142); null when not reported
   stat: number | null;  // Nozzle status (e.g. mounted/docked)
   max_temp: number;
   serial_number: string;

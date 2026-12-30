@@ -567,6 +567,7 @@ export default {
     nozzleFilament: 'Filament',
     nozzleWear: 'Zużycie',
     nozzlePrintTime: 'Czas druku',
+    nozzleSwapCount: 'Liczba zmian',
     nozzleMaxTemp: 'Maks. temp.',
     nozzleSerial: 'Nr seryjny',
     nozzleHardenedSteel: 'Stal hartowana',

@@ -453,6 +453,7 @@ class NozzleRackSlot(BaseModel):
     nozzle_diameter: str = ""
     wear: int | None = None
     print_time_s: int | None = None  # H2C: seconds this nozzle has printed, from "p_t" (#1908)
+    swap_count: int | None = None  # P3C: times this nozzle was swapped, from "c_t" (#4142)
     stat: int | None = None  # Nozzle status (e.g. mounted/docked)
     max_temp: int = 0  # Max temperature rating °C (0 = not set)
     serial_number: str = ""  # Nozzle serial number

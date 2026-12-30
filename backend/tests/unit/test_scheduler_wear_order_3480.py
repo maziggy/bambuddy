@@ -114,7 +114,7 @@ class TestMatcher:
     async def test_more_preferred_colours_still_beat_fewer_hours(self, farm):
         scheduler = PrintScheduler()
         matches = {1: 2, 2: 1, 3: 1}
-        with patch.object(scheduler, "_count_override_color_matches", side_effect=lambda pid, _o: matches[pid]):
+        with patch.object(scheduler, "_count_override_color_matches", side_effect=lambda pid, _o, **_: matches[pid]):
             result = await _find(farm, scheduler, filament_overrides=[{"type": "PLA", "color": "#000000"}])
         assert result == (1, None)
 
@@ -122,7 +122,7 @@ class TestMatcher:
     async def test_equal_preferred_colours_go_to_the_fewest_hours(self, farm):
         scheduler = PrintScheduler()
         matches = {1: 1, 2: 2, 3: 2}
-        with patch.object(scheduler, "_count_override_color_matches", side_effect=lambda pid, _o: matches[pid]):
+        with patch.object(scheduler, "_count_override_color_matches", side_effect=lambda pid, _o, **_: matches[pid]):
             result = await _find(farm, scheduler, filament_overrides=[{"type": "PLA", "color": "#000000"}])
         assert result == (3, None)
 

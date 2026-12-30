@@ -15,6 +15,7 @@ import { setAuthToken } from '../../api/client';
 const listItem: LibraryFileListItem = {
   id: 7,
   clears_plate: false,
+  external_spool_only: false,
   folder_id: null,
   is_external: false,
   filename: 'benchy.gcode.3mf',
@@ -123,7 +124,7 @@ describe('LibraryFileDetailsModal', () => {
     await user.click(saveButton);
 
     await waitFor(() => {
-      expect(lastUpdate).toEqual({ notes: 'Use 0.2 mm layers', external_url: 'https://example.com/part', clears_plate: false });
+      expect(lastUpdate).toEqual({ notes: 'Use 0.2 mm layers', external_url: 'https://example.com/part', clears_plate: false, external_spool_only: false });
     });
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
@@ -137,7 +138,7 @@ describe('LibraryFileDetailsModal', () => {
     await user.click(screen.getByRole('button', { name: /save/i }));
 
     await waitFor(() => {
-      expect(lastUpdate).toEqual({ notes: 'Print with brim', external_url: '', clears_plate: false });
+      expect(lastUpdate).toEqual({ notes: 'Print with brim', external_url: '', clears_plate: false, external_spool_only: false });
     });
   });
 
@@ -173,6 +174,7 @@ describe('LibraryFileDetailsModal', () => {
         notes: 'Print with brim',
         external_url: 'https://www.printables.com/model/1',
         clears_plate: true,
+        external_spool_only: false,
       });
     });
   });
@@ -190,6 +192,17 @@ describe('LibraryFileDetailsModal', () => {
     await user.click(screen.getByRole('button', { name: /save/i }));
 
     await waitFor(() => expect(lastUpdate?.clears_plate).toBe(false));
+  });
+
+  it('seeds "External spool only" from the details and saves it (#4128)', async () => {
+    server.use(http.get('/api/v1/library/files/7', () => HttpResponse.json({ ...details, external_spool_only: true })));
+    const user = userEvent.setup();
+    render(<LibraryFileDetailsModal file={listItem} canEdit onClose={onClose} />);
+    const toggle = await screen.findByRole('checkbox', { name: /external spool only/i });
+    await waitFor(() => expect(toggle).toBeChecked());
+    await user.click(toggle);
+    await user.click(screen.getByRole('button', { name: /save/i }));
+    await waitFor(() => expect(lastUpdate?.external_spool_only).toBe(false));
   });
 
   it('disables the clears-plate toggle without edit permission (#3576)', async () => {

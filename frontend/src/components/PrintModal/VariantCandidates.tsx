@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import { useQueries } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, Eraser, Layers, Printer as PrinterIcon } from 'lucide-react';
+import { ArrowDown, ArrowUp, Eraser, Layers, Printer as PrinterIcon, Spool } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../api/client';
 import type { PrintQueueItem } from '../../api/client';
@@ -15,6 +15,8 @@ export interface VariantCandidate {
   sliced_for_model: string | null;
   /** The file's own clears_plate flag (#3576); the toggle's starting value. */
   clears_plate?: boolean;
+  /** The file's own "External spool only" flag (#4128); the toggle's starting value. */
+  external_spool_only?: boolean;
   /** A queued alternative's plate and filament overrides, shown read-only (#3846). */
   plate_id?: number | null;
   filament_overrides?: PrintQueueItem['filament_overrides'];
@@ -39,6 +41,9 @@ interface VariantCandidatesProps {
   /** False without printers:clear_plate: a file that does not clear its plate
    *  cannot be switched on, one that does can still be switched off (#3576). */
   canSetClearsPlate?: boolean;
+  /** The same for "External spool only" (#4128), which needs no permission. */
+  externalSpoolByFile?: Record<number, boolean>;
+  onExternalSpoolChange?: (fileId: number, value: boolean) => void;
   /** Told whether every file's plate list has answered and every multi-plate
    *  file has a plate chosen; until then a submit would send no plate. */
   onPlatesReadyChange?: (ready: boolean) => void;
@@ -85,6 +90,8 @@ export function VariantCandidates({
   clearsPlateByFile,
   onClearsPlateChange,
   canSetClearsPlate = true,
+  externalSpoolByFile,
+  onExternalSpoolChange,
   onPlatesReadyChange,
   readOnly = false,
   readOnlyNote,
@@ -164,6 +171,12 @@ export function VariantCandidates({
         <p className="sm:hidden flex items-center gap-1 text-[11px] text-bambu-gray mb-1">
           <Eraser className="w-3 h-3 shrink-0" />
           {t('printModal.variants.clearsPlateLegend')}
+        </p>
+      )}
+      {!readOnly && onExternalSpoolChange && (
+        <p className="sm:hidden flex items-center gap-1 text-[11px] text-bambu-gray mb-1">
+          <Spool className="w-3 h-3 shrink-0" />
+          {t('printModal.externalSpoolOnly')}
         </p>
       )}
 
@@ -275,6 +288,32 @@ export function VariantCandidates({
                 >
                   <Eraser className="w-3 h-3" />
                   {t('printModal.variants.clearsPlate')}
+                </span>
+              )}
+
+              {!readOnly && onExternalSpoolChange && (
+                <label
+                  className="flex items-center gap-1 text-xs text-bambu-gray shrink-0 cursor-pointer"
+                  title={t('printModal.externalSpoolOnlyTitle')}
+                >
+                  <input
+                    type="checkbox"
+                    className="accent-bambu-green"
+                    aria-label={t('printModal.variants.externalSpoolFor', { filename: candidate.filename })}
+                    checked={externalSpoolByFile?.[candidate.id] ?? !!candidate.external_spool_only}
+                    onChange={(e) => onExternalSpoolChange(candidate.id, e.target.checked)}
+                  />
+                  <Spool className="w-3 h-3" />
+                  <span className="hidden sm:inline">{t('queue.badges.externalSpool')}</span>
+                </label>
+              )}
+              {readOnly && candidate.external_spool_only && (
+                <span
+                  className="flex items-center gap-1 text-xs text-cyan-700 dark:text-cyan-300 shrink-0"
+                  title={t('printModal.externalSpoolOnlyTitle')}
+                >
+                  <Spool className="w-3 h-3" />
+                  {t('queue.badges.externalSpool')}
                 </span>
               )}
 

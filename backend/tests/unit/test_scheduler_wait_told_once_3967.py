@@ -67,7 +67,7 @@ def _plate_on(pids):
 def _colour_missing_on(pids):
     """The forced colour of FORCED is missing on the printers in *pids* and loaded elsewhere."""
 
-    def pairs(printer_id, overrides, raw=None):
+    def pairs(printer_id, overrides, raw=None, external_only=False):
         return [(MISSING[0], FORCED[0])] if printer_id in pids else []
 
     return MagicMock(side_effect=pairs)

@@ -2278,13 +2278,16 @@ class TestVirtualPrinterInstance:
         # First execute() call (the position-max SELECT inside _add_to_print_queue)
         # returns None; second (the eligible-pending SELECT in
         # _restamp_recent_queue_item) returns the committed queue id; third
-        # (the UPDATE) is fire-and-forget.
+        # and fourth (the shared UPDATE, then the per-item nozzle UPDATE) are
+        # fire-and-forget.
         position_max_result = MagicMock()
         position_max_result.scalar = MagicMock(return_value=None)
         select_pending_result = MagicMock()
         select_pending_result.all = MagicMock(return_value=[(101, None, None)])
         update_result = MagicMock()
-        mock_db.execute = AsyncMock(side_effect=[position_max_result, select_pending_result, update_result])
+        mock_db.execute = AsyncMock(
+            side_effect=[position_max_result, select_pending_result, update_result, update_result]
+        )
 
         mock_session_factory = MagicMock()
         mock_session_ctx = AsyncMock()
@@ -2345,12 +2348,13 @@ class TestVirtualPrinterInstance:
             },
         )
 
-        # The UPDATE call is the third execute. Inspect its values.
-        update_call = mock_db.execute.await_args_list[2]
-        update_stmt = update_call.args[0]
-        compiled = update_stmt.compile(compile_kwargs={"literal_binds": False})
-        params = dict(compiled.params)
+        # The UPDATEs are the third and fourth executes. Inspect their values.
+        params = {}
+        for update_call in mock_db.execute.await_args_list[2:4]:
+            params.update(dict(update_call.args[0].compile(compile_kwargs={"literal_binds": False}).params))
+        # Not a readable rack plate, so the slicer's mapping stays as it came.
         assert _json.loads(params["nozzle_mapping"]) == [16, -1, -1, 1]
+        assert params["nozzle_rack_choice"] is None
         assert params["timelapse"] is True
         assert params["bed_levelling"] == "off"  # MQTT bed_leveling → column bed_levelling (tri-state)
         # Recent-queue tracking dict is cleared after the patch.
@@ -2748,7 +2752,9 @@ class TestVirtualPrinterInstance:
         select_pending_result = MagicMock()
         select_pending_result.all = MagicMock(return_value=[(301, None, None)])
         update_result = MagicMock()
-        mock_db.execute = AsyncMock(side_effect=[position_max_result, select_pending_result, update_result])
+        mock_db.execute = AsyncMock(
+            side_effect=[position_max_result, select_pending_result, update_result, update_result]
+        )
 
         mock_session_factory = MagicMock()
         mock_session_ctx = AsyncMock()
@@ -2807,11 +2813,10 @@ class TestVirtualPrinterInstance:
         # Queue item INSERTed with defaults (wait timed out, no slicer_opts).
         assert len(added_items) == 1
         # But the post-commit pop caught the late stash and applied the
-        # slicer nozzle_mapping via _restamp's UPDATE.
-        update_call = mock_db.execute.await_args_list[2]
-        update_stmt = update_call.args[0]
-        compiled = update_stmt.compile(compile_kwargs={"literal_binds": False})
-        params = dict(compiled.params)
+        # slicer nozzle_mapping via _restamp's UPDATEs.
+        params = {}
+        for update_call in mock_db.execute.await_args_list[2:4]:
+            params.update(dict(update_call.args[0].compile(compile_kwargs={"literal_binds": False}).params))
         assert _json.loads(params["nozzle_mapping"]) == [0, 16, -1, -1]
         assert params["timelapse"] is False
         # _recent_queue_items entry was consumed by the post-commit

@@ -153,6 +153,8 @@ class ArchiveResponse(BaseModel):
     confirm_requested: bool = False
     # The print clears its own plate (#3576); a reprint inherits it
     clears_plate: bool = False
+    # Printed from the external spool only (#4128); a reprint inherits it
+    external_spool_only: bool = False
     # The run (print log entry) whose outcome this response shows, when it
     # shows one run of the archive rather than its latest (#1898).
     run_id: int | None = None

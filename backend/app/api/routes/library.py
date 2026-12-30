@@ -101,6 +101,7 @@ from backend.app.services.design_settings import (
     record_filament_changes,
     record_process_changes,
 )
+from backend.app.services.external_spool import external_spool_file_refusal
 from backend.app.services.filament_requirements import annotate_rack_groups
 from backend.app.services.filament_setting_overrides import (
     SlotSettings,
@@ -2631,6 +2632,7 @@ async def list_files(
                 folder_name=folder_names.get(f.folder_id) if f.id in elsewhere_ids and f.folder_id else None,
                 external_url=f.external_url,
                 clears_plate=bool(f.clears_plate),
+                external_spool_only=bool(f.external_spool_only),
                 has_notes=bool(f.notes),
                 photo_count=len(f.photos or []),
             )
@@ -2646,6 +2648,7 @@ async def upload_file(
     folder_id: int | None = None,
     generate_stl_thumbnails: bool = Query(default=True),
     clears_plate: bool = Query(default=False),
+    external_spool_only: bool = Query(default=False),
     db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User | None = Depends(require_permission_if_auth_enabled(Permission.LIBRARY_UPLOAD)),
     actor: User | ApiKeyActor | None = RequestActor,
@@ -2802,6 +2805,7 @@ async def upload_file(
             file_metadata=_without_print_name(metadata) if metadata else None,
             created_by_id=actor.id if actor else None,
             clears_plate=clears_plate,
+            external_spool_only=external_spool_only,
         )
         db.add(library_file)
         await db.commit()
@@ -2831,6 +2835,7 @@ async def extract_zip_file(
     create_folder_from_zip: bool = Query(default=False),
     generate_stl_thumbnails: bool = Query(default=True),
     clears_plate: bool = Query(default=False),
+    external_spool_only: bool = Query(default=False),
     db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User | None = Depends(require_permission_if_auth_enabled(Permission.LIBRARY_UPLOAD)),
     actor: User | ApiKeyActor | None = RequestActor,
@@ -3102,6 +3107,7 @@ async def extract_zip_file(
                         file_metadata=_without_print_name(metadata) if metadata else None,
                         created_by_id=actor.id if actor else None,
                         clears_plate=clears_plate,
+                        external_spool_only=external_spool_only,
                     )
                     db.add(library_file)
                     await db.flush()
@@ -3564,6 +3570,16 @@ async def add_files_to_queue(
             # printer must have, the AMS mapping and the unmatched-filament
             # check all read that plate rather than every plate.
             printed_plate = await asyncio.to_thread(printed_plate_of_multi_plate_file, file_path)
+            # A file for the external spool only, on a printer that cannot
+            # print it that way (#4128), as POST /queue/ refuses it.
+            if lib_file.external_spool_only:
+                model = printer_row.model if item_printer_id is not None and printer_row else item_target_model
+                if refusal := await asyncio.to_thread(
+                    external_spool_file_refusal, [model or sliced_for], file_path, printed_plate
+                ):
+                    errors.append(AddToQueueError(file_id=file_id, filename=lib_file.filename, error=refusal))
+                    continue
+
             required_filament_types = None
             if item_target_model:
                 # POST /queue/'s own extractor, borrowed rather than
@@ -3593,6 +3609,7 @@ async def add_files_to_queue(
                 status="pending",
                 confirm_outcome=confirm_outcome,
                 clears_plate=bool(lib_file.clears_plate),
+                external_spool_only=bool(lib_file.external_spool_only),
                 # Without this the row is ownerless, and `queue:read_own` filters
                 # on `created_by_id` — so the user who queued the file could not
                 # see it in their own queue.
@@ -6808,6 +6825,7 @@ async def get_file(
         notes=file.notes,
         external_url=file.external_url,
         clears_plate=bool(file.clears_plate),
+        external_spool_only=bool(file.external_spool_only),
         photos=list(file.photos or []),
         source_url=file.source_url,
         duplicates=duplicates if duplicates else None,
@@ -6902,6 +6920,9 @@ async def update_file(
 
     if data.clears_plate is not None:
         file.clears_plate = data.clears_plate
+
+    if data.external_spool_only is not None:
+        file.external_spool_only = data.external_spool_only
 
     await db.commit()
     await db.refresh(file)

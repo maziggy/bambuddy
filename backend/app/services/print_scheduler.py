@@ -660,6 +660,17 @@ def _refused_upload_hold_reason(printer_label: str, kind: FtpFailureKind | None)
 _REFUSED_UPLOAD_TAIL = "Bambuddy will retry automatically"
 
 
+def _asks_only_for_filament(item: PrintQueueItem, reason: str) -> bool:
+    """Whether *reason* is a filament wait without a priority state that asks for nothing else (#3888).
+
+    With Loaded Filament First and a maximum wait that is a job that starts by
+    itself: it is not told of the filament, but a printer to switch on or a
+    plate changer to refill next to it is.
+    """
+    asks = _asks_of(item, reason)
+    return bool(asks) and all(kind != _ASK and not _priority_state(text) for kind, text in asks)
+
+
 def _asks_nothing_new(waiting_reason: str) -> bool:
     """A model job's reason made only of busy printers and printers that refused an upload.
 
@@ -4927,6 +4938,7 @@ class PrintScheduler:
                             i in passing_waits for i, (_, r) in enumerate(per_model_reasons) if _is_filament_wait(r)
                         )
                     )
+                    quiet_waits = filament_first and max_wait_hours is not None
                     filament_wait = (
                         filament_first
                         and printer_id is None
@@ -4968,11 +4980,17 @@ class PrintScheduler:
                             )
                         elif (
                             waiting_reason
-                            and (not was_waiting or self._is_busy_only(previous_reason or ""))
+                            and (
+                                not was_waiting
+                                or self._is_busy_only(previous_reason or "")
+                                # Not told before either: what joins it now is news.
+                                or (quiet_waits and _asks_only_for_filament(item, previous_reason or ""))
+                            )
                             and not _asks_nothing_new(waiting_reason)
                             # With a maximum wait, a filament wait is told once it gets
-                            # priority, which one that starts by itself never does.
-                            and not (filament_first and max_wait_hours is not None and starts_by_itself)
+                            # priority, which one that starts by itself never does. What
+                            # the reason asks besides it is told all the same.
+                            and not (quiet_waits and starts_by_itself and _asks_only_for_filament(item, waiting_reason))
                         ):
                             await self._tell_waiting(
                                 db,

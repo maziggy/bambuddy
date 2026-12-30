@@ -481,6 +481,96 @@ class TestQueuePass:
         assert reason.startswith(f"{WAITING} | {_refused_upload_hold_reason('X1C-1', None)}")
         assert ("priority in" in reason) is not colour_on_refused
 
+    @staticmethod
+    async def _third_needs_someone(ctx, what):
+        """X1C-3 is off without a smart plug, or its plate changer is empty. Returns who is connected."""
+        if what == "offline":
+            return lambda pid: pid != 3
+        async with ctx.session_maker() as db:
+            await db.execute(update(Printer).where(Printer.id == 3).values(plate_capacity=4, plates_remaining=0))
+            await db.commit()
+        return lambda pid: True
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("from_start", [True, False])
+    @pytest.mark.parametrize(
+        ("what", "words"),
+        [("offline", "Offline, no Auto On smart plug: X1C-3"), ("plates", "Plate changer empty: X1C-3")],
+    )
+    async def test_what_else_the_job_asks_for_is_told_with_a_maximum_wait(self, ctx, what, words, from_start):
+        # X1C-1 prints with the red, X1C-2 is idle without it: no countdown and no notice
+        # for the red. X1C-3 needs someone, from the start or only later.
+        await _mode(ctx)
+        item_id = await _add_item(ctx, filament_overrides=json.dumps([RED]))
+        scheduler = PrintScheduler()
+        waiting = AsyncMock()
+
+        with patch.dict(LOADED, {3: "FF0000FF"} if what == "offline" else {}):
+            if not from_start:
+                await _run(ctx, scheduler, waiting=waiting, idle=lambda pid: pid == 2, extra_patches=[_trays()])
+                assert _load_entries(_todo(scheduler, item_id))
+                waiting.assert_not_awaited()
+            connected = await self._third_needs_someone(ctx, what)
+            # X1C-2 starts a print of its own in the last pass.
+            for idle_one in (2, 2, None):
+                await _run(
+                    ctx,
+                    scheduler,
+                    waiting=waiting,
+                    idle=lambda pid, i=idle_one: pid == i,
+                    connected=connected,
+                    extra_patches=[_trays()],
+                )
+
+        waiting.assert_awaited_once()
+        told = waiting.await_args.kwargs["waiting_reason"]
+        assert "X1C-2 (needs PLA (Red))" in told
+        assert words in told
+        assert "priority" not in told
+
+    @pytest.mark.asyncio
+    async def test_what_another_model_asks_for_is_told_with_a_maximum_wait(self, ctx):
+        # The X1C version starts on X1C-1 by itself; both P1S have the red but are off without a plug.
+        await _mode(ctx)
+        await _add_item(ctx, variants=["X1C", "P1S"], filament_overrides=json.dumps([RED]))
+        async with ctx.session_maker() as db:
+            await db.execute(update(PrintQueueVariant).values(filament_overrides=json.dumps([RED])))
+            await db.commit()
+        waiting = AsyncMock()
+
+        with patch.dict(LOADED, {4: "FF0000FF", 5: "FF0000FF"}):
+            for connected in (lambda pid: True, lambda pid: pid not in (4, 5)):
+                await _run(
+                    ctx,
+                    PrintScheduler(),
+                    waiting=waiting,
+                    idle=lambda pid: pid == 2,
+                    connected=connected,
+                    extra_patches=[_trays()],
+                )
+
+        waiting.assert_awaited_once()
+        assert "P1S: Offline, no Auto On smart plug: P1S-4, P1S-5" in waiting.await_args.kwargs["waiting_reason"]
+
+    @pytest.mark.asyncio
+    async def test_a_printer_with_the_colour_bambuddy_can_switch_on_ends_the_countdown(self, ctx):
+        # X1C-1 has the red and is off, but its smart plug switches it on by itself.
+        await _mode(ctx)
+        item_id = await _add_item(ctx, filament_overrides=json.dumps([RED]))
+        scheduler = PrintScheduler()
+        plug = SimpleNamespace(
+            id=1, name="plug", auto_on=True, enabled=True, printer_id=1, ha_entity_id=None, controls_printer_power=True
+        )
+        wake = [
+            patch.object(scheduler, "_wakeable_printer_ids", AsyncMock(return_value={1})),
+            patch.object(scheduler, "_get_smart_plugs", AsyncMock(return_value=[plug])),
+            patch.object(scheduler, "_power_on_and_wait", AsyncMock(return_value=False)),
+        ]
+
+        await _run(ctx, scheduler, connected=lambda pid: pid != 1, extra_patches=[_trays(), *wake])
+
+        assert (await _get(ctx, item_id)).waiting_reason == f"{WAITING} | Offline: X1C-1"
+
     @pytest.mark.asyncio
     async def test_a_wait_for_something_else_is_told_with_a_maximum_wait(self, ctx):
         # No filament wait: every printer has the red but is off, with no plug to switch it on.

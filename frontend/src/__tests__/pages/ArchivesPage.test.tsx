@@ -169,6 +169,19 @@ describe('ArchivesPage', () => {
       expect(await screen.findByText(badge)).toHaveClass(colour);
     });
 
+    it('shows no time badge when the backend leaves time_accuracy empty (#4100)', async () => {
+      server.use(
+        http.get('/api/v1/archives/', () =>
+          HttpResponse.json([
+            { ...mockArchives[1], actual_time_seconds: 600, time_estimate_seconds: 7200, time_accuracy: null },
+          ])
+        )
+      );
+      render(<ArchivesPage />);
+
+      expect((await screen.findByText('10m')).textContent).toBe('10m');
+    });
+
     it('shows printer name', async () => {
       render(<ArchivesPage />);
 

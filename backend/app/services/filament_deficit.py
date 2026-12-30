@@ -61,6 +61,9 @@ class FilamentDeficit:
     filament_type: str
     required_grams: float
     remaining_grams: float | None  # None = could not determine
+    # The colour name of the spool assigned to the slot, built-in or Spoolman
+    # (#4178). None when it has none. Wording only.
+    color_name: str | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -70,6 +73,7 @@ class FilamentDeficit:
             "filament_type": self.filament_type,
             "required_grams": self.required_grams,
             "remaining_grams": self.remaining_grams,
+            "color_name": self.color_name,
         }
 
 
@@ -774,13 +778,16 @@ async def compute_deficit_for_queue_item(
         remaining: float | None
         filament_type: str
         extruder: int
+        color_name: str | None = None
 
     resolved: list[_ReqRow] = []
     # Printed slots whose remaining amount is unknown; only returned with
     # ``require_known``.
     undetermined: list[FilamentDeficit] = []
 
-    def _undetermined(req: dict, ams_id: int | None = None, tray_id: int | None = None) -> None:
+    def _undetermined(
+        req: dict, ams_id: int | None = None, tray_id: int | None = None, color_name: str | None = None
+    ) -> None:
         undetermined.append(
             FilamentDeficit(
                 slot_id=req["slot_id"],
@@ -789,6 +796,7 @@ async def compute_deficit_for_queue_item(
                 filament_type=str(req.get("type", "")),
                 required_grams=float(req["used_grams"]),
                 remaining_grams=None,
+                color_name=color_name,
             )
         )
 
@@ -811,6 +819,8 @@ async def compute_deficit_for_queue_item(
 
         identity = "attrs:|||"
         remaining: float | None = None
+        # The name the user knows the spool by, in either inventory (#4178).
+        spool_color: str | None = None
         if spoolman_mode:
             sm_result = await db.execute(
                 select(SpoolmanSlotAssignment).where(
@@ -841,6 +851,8 @@ async def compute_deficit_for_queue_item(
                 spool_dict = None
             if spool_dict:
                 identity = _material_identity_spoolman(spool_dict)
+                spool_identity = _identity_from_spoolman(spool_dict)
+                spool_color = spool_identity.color_name if spool_identity else None
                 rw = spool_dict.get("remaining_weight")
                 if isinstance(rw, (int, float)) and rw >= 0:
                     remaining = float(rw)
@@ -865,10 +877,11 @@ async def compute_deficit_for_queue_item(
                 continue
             spool = assignment.spool
             identity = _material_identity_internal(spool)
+            spool_color = _clean(spool.color_name)
             label_weight = float(spool.label_weight or 0)
             weight_used = float(spool.weight_used or 0)
             if label_weight <= 0:
-                _undetermined(req, ams_id, tray_id)
+                _undetermined(req, ams_id, tray_id, spool_color)
                 continue
             remaining = max(0.0, label_weight - weight_used)
             if remaining <= 0 and _ams_sees_filament_left(live_trays.get(global_tray_id)):
@@ -879,7 +892,7 @@ async def compute_deficit_for_queue_item(
         if remaining is None:
             # Unable to determine remaining grams — preserve pre-#1762 behaviour
             # (don't block on undetermined data).
-            _undetermined(req, ams_id, tray_id)
+            _undetermined(req, ams_id, tray_id, spool_color)
             continue
 
         resolved.append(
@@ -895,6 +908,7 @@ async def compute_deficit_for_queue_item(
                 remaining=remaining,
                 filament_type=str(req.get("type", "")),
                 extruder=_extruder_side_for_ams(ams_id, ams_extruder_map, is_dual),
+                color_name=spool_color,
             )
         )
 
@@ -904,7 +918,9 @@ async def compute_deficit_for_queue_item(
     # behaviour-wise vs. the pre-#1762 code.
     unknown = undetermined if require_known else []
 
-    if not backup_on:
+    # Likewise for a job that prints from the external spool only (#4128): the
+    # spools in the AMS are not there for it, so nothing else backs this one up.
+    if not backup_on or item.external_spool_only is True:
         return unknown + [
             FilamentDeficit(
                 slot_id=row.slot_id,
@@ -913,6 +929,7 @@ async def compute_deficit_for_queue_item(
                 filament_type=row.filament_type,
                 required_grams=row.required,
                 remaining_grams=row.remaining,
+                color_name=row.color_name,
             )
             for row in resolved
             if row.remaining is not None and row.remaining < row.required
@@ -947,6 +964,7 @@ async def compute_deficit_for_queue_item(
                     filament_type=row.filament_type,
                     required_grams=row.required,
                     remaining_grams=row.remaining,
+                    color_name=row.color_name,
                 )
             )
 

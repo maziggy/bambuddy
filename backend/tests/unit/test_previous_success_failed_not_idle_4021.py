@@ -93,7 +93,7 @@ class TestMatcher:
         scheduler = PrintScheduler()
         holds: dict = {}
         overrides = [{"slot_id": 1, "type": "PLA", "color": "#FF0000", "force_color_match": True}]
-        pairs = MagicMock(side_effect=lambda pid, ovr: [("PLA (#FF0000)", ovr[0])])
+        pairs = MagicMock(side_effect=lambda pid, ovr, **_: [("PLA (#FF0000)", ovr[0])])
 
         with patch.object(scheduler, "_missing_force_color_pairs", pairs):
             result = await _find(

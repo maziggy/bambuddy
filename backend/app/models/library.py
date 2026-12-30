@@ -156,6 +156,9 @@ class LibraryFile(Base):
     # The file clears its own plate (#3576), e.g. a plate change or push-off at
     # the end. Seeds the same flag on queue items made from this file.
     clears_plate: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # The file must never print from an AMS (#4128), e.g. soft TPU. Seeds the
+    # same flag on queue items made from this file.
+    external_spool_only: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     # User-provided link (Printables, Thingiverse, ...) and photos of the printed
     # result (#3077) — the same trio archives carry. ``photos`` is a list of

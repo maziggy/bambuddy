@@ -158,7 +158,9 @@ class TestAnEditBetweenTheCheckAndTheClaim:
 
         with (
             patch.object(PrintScheduler, "_get_filament_requirements", AsyncMock(return_value=[dict(REQ_WHITE_PETG)])),
-            patch.object(PrintScheduler, "_build_loaded_filaments", lambda self, status: [dict(f) for f in loaded]),
+            patch.object(
+                PrintScheduler, "_build_loaded_filaments", lambda self, status, **_: [dict(f) for f in loaded]
+            ),
         ):
             async with _scheduler(one_printer, idle=True) as scheduler:
                 real_claim = scheduler._claim_for_dispatch
@@ -205,7 +207,7 @@ class TestAnEditBetweenTheCheckAndTheClaim:
 
 def _spools(loaded):
     """The printer's spools as ``_build_loaded_filaments`` reports them."""
-    return patch.object(PrintScheduler, "_build_loaded_filaments", lambda self, status: [dict(f) for f in loaded])
+    return patch.object(PrintScheduler, "_build_loaded_filaments", lambda self, status, **_: [dict(f) for f in loaded])
 
 
 def _assignment_notifications():
@@ -304,7 +306,9 @@ class TestAJobHeldByALoadedSpool:
 
         with (
             patch.object(PrintScheduler, "_get_filament_requirements", AsyncMock(return_value=[dict(REQ_WHITE_PETG)])),
-            patch.object(PrintScheduler, "_build_loaded_filaments", lambda self, status: [dict(f) for f in loaded]),
+            patch.object(
+                PrintScheduler, "_build_loaded_filaments", lambda self, status, **_: [dict(f) for f in loaded]
+            ),
         ):
             async with _scheduler(one_printer, idle=True) as scheduler:
                 await scheduler.check_queue()

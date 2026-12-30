@@ -21,6 +21,7 @@ from backend.app.schemas.print_queue import (
     PrintQueueItemUpdate,
     QueueVariantCreate,
 )
+from backend.app.services.external_spool import ON_EXTERNAL_SPOOL
 from backend.app.services.filament_deficit import FilamentDeficit
 from backend.app.services.inventory_stock import StockEntry
 from backend.app.services.print_scheduler import (
@@ -28,11 +29,13 @@ from backend.app.services.print_scheduler import (
     _describe_filament,
     _forced_override_requirements,
     _override_filaments,
+    _wait_asks,
 )
 from backend.app.services.queue_todo import TodoFilament, _fil_key, todo_filament_from_requirement
 from backend.app.services.spool_identity import forced_trays
 from backend.app.utils.approved_colors import accepted_colors, accepted_label
 from backend.tests.unit.test_force_color_pinned_3280 import _item, _scheduler, _tray
+from backend.tests.unit.test_scheduler_external_spool_only_4128 import _Case, _status, _vt
 
 WHITE, GREY, BLACK, RED = "FFFFFFFF", "8E9089FF", "000000FF", "FF0000FF"
 GREY_ALT = {"color": "#8E9089", "color_name": "Grey", "tray_info_idx": ""}
@@ -118,6 +121,15 @@ class TestTheLoadedTrayCheck:
     def test_a_printer_without_a_status_names_the_list(self):
         with patch(STATUS, return_value=None):
             assert PrintScheduler()._get_missing_force_color_slots(1, [WHITE_OR_GREY]) == ["PLA (White or Grey)"]
+
+    @pytest.mark.parametrize(
+        ("on_holder", "missing"), [(GREY, []), (BLACK, [f"PLA (White or Grey){ON_EXTERNAL_SPOOL}"])]
+    )
+    def test_an_external_spool_only_job_is_judged_by_that_spool(self, on_holder, missing):
+        """White in the AMS is no help to it (#4128)."""
+        raw = {**_raw(WHITE), "vt_tray": [{"id": 254, "tray_type": "PLA", "tray_color": on_holder}]}
+        pairs = PrintScheduler()._missing_force_color_pairs(1, [WHITE_OR_GREY], raw, external_only=True)
+        assert [text for text, _ in pairs] == missing
 
     def test_the_external_spool_counts(self):
         raw = {"ams": [], "vt_tray": [{"id": 254, "tray_type": "PLA", "tray_color": GREY}]}
@@ -351,6 +363,16 @@ class TestAJobForOnePrinter:
         assert (short.color, short.color_name, short.alt_colors) == ("#8E9089", "Grey", ())
 
     @pytest.mark.asyncio
+    async def test_a_short_spool_goes_by_its_inventory_name(self):
+        """The name the user gave the spool (#4178), with the colour it has and no other to choose."""
+        scheduler, item = _held([_tray(0, GREY, "")])
+        deficit = [FilamentDeficit(1, 0, 0, "PLA", 100.0, 20.0, color_name="Workshop Grey")]
+        with patch(STATUS, return_value=MagicMock()):
+            (short,) = await scheduler._deficit_todo_filaments(AsyncMock(), item, deficit)
+        assert (short.color, short.color_name, short.alt_colors) == ("#8E9089", "Workshop Grey", ())
+        assert await scheduler._deficit_color_names(AsyncMock(), item, deficit) == {1: "Workshop Grey"}
+
+    @pytest.mark.asyncio
     async def test_the_waiting_reason_names_no_colour_the_short_spool_may_not_have(self):
         """The reason's colour is the job's (#4033), which with a list is not known to be the spool's."""
         deficit = [FilamentDeficit(1, 0, 0, "PLA", 100.0, 20.0)]
@@ -366,6 +388,32 @@ class TestAJobForOnePrinter:
         with patch(STATUS, return_value=MagicMock()):
             (short,) = await scheduler._deficit_todo_filaments(AsyncMock(), item, deficit, 4)
         assert (short.color, short.alt_colors) == ("#8E9089", ())
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("on_holder", "skip", "mapping"), [(GREY, False, [254]), (BLACK, False, None), (BLACK, True, [254])]
+    )
+    async def test_an_external_spool_only_job(self, on_holder, skip, mapping):
+        """It takes the approved colour from the holder, never white from the AMS, also with "Print anyway" (#4128)."""
+        ams = [{"id": "0", "tray": [{"id": "0", "tray_type": "PLA", "tray_color": WHITE, "tray_info_idx": ""}]}]
+        case = _Case(
+            _status(ams, [_vt("PLA", color=on_holder)]),
+            [{"slot_id": 1, "type": "PLA", "color": "#FF0000", "tray_info_idx": "", "used_grams": 10.0}],
+            filament_overrides=json.dumps([WHITE_OR_GREY]),
+            ams_mapping="[0]",
+            skip_filament_check=skip,
+        )
+        stored, _, missing = await case.ensure()
+        assert stored == mapping
+        assert missing == ([] if mapping else ["PLA"])
+        if not mapping:
+            assert await case._call("_unmatched_on", case.item, 1) == [f"PLA White or Grey{ON_EXTERNAL_SPOOL}"]
+
+    def test_the_same_wait_is_told_once_however_it_is_worded(self):
+        """The matcher writes the colours in brackets, a live printer's mapping does not (#3967)."""
+        any_printer = _wait_asks("Waiting for filament: P1S-1 (needs PLA (White or Grey))")
+        assert any_printer == _wait_asks("Waiting for filament: PLA White or Grey")
+        assert len(any_printer) == 1
 
     def test_requirements_from_overrides_keep_the_list(self):
         (req,) = _forced_override_requirements(_item(filament_overrides=json.dumps([WHITE_OR_GREY])))

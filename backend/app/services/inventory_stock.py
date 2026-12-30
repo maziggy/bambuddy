@@ -1,8 +1,9 @@
-"""Built-in inventory stock per filament identity (#3590).
+"""Inventory stock per filament identity (#3590).
 
 Entries are keyed like a filament override: type + colour, plus the variant
-(``tray_info_idx``) only where it is needed to tell variants apart. Spoolman
-mode has no built-in stock, so everything here answers ``None``.
+(``tray_info_idx``) only where it is needed to tell variants apart. In Spoolman
+mode the spools are Spoolman's, read through the mapping the Inventory page
+uses (#4170); an unreachable Spoolman answers ``None``, "don't know".
 
 Why the variant is rare: the tray reports its own idx after a K-profile
 realign, a per-model preset, a cloud GFS resolve or a manual load, so an
@@ -12,9 +13,12 @@ distinct specific idx for the same type + colour; otherwise the group is one
 idx-less entry per type + colour.
 """
 
+import logging
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
+from types import SimpleNamespace
+from typing import Any, cast
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,6 +27,8 @@ from backend.app.models.spool import Spool
 from backend.app.services.inventory_mode import spoolman_owns_assignments
 from backend.app.services.spool_identity import identity_matches, spool_override_identity
 from backend.app.utils.filament_types import canonical_filament_type
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -55,14 +61,52 @@ async def inventory_stock(
     so a lookup for one variant does not count another's spools (#3590).
     """
     if await spoolman_owns_assignments(db):
+        spools = await _spoolman_spools(include_archived)
+        if spools is None:
+            return None
+    else:
+        query = select(Spool).order_by(Spool.id)
+        if not include_archived:
+            query = query.where(Spool.archived_at.is_(None))
+        spools = list((await db.execute(query)).scalars().all())
+    return _group(spools, collapse_idx)
+
+
+async def _spoolman_spools(include_archived: bool) -> list[Any] | None:
+    """Spoolman's spools with the built-in spool's fields, or None when it can't be read (#4170).
+
+    ``archived_at`` is set from Spoolman's own flag: the mapped date can be
+    missing for an archived spool, which would count it as stock.
+    """
+    from backend.app.api.routes._spoolman_helpers import _map_spoolman_spool
+    from backend.app.services.spoolman import SpoolmanUnavailableError, get_spoolman_client
+
+    client = await get_spoolman_client()
+    if client is None:
         return None
+    try:
+        raw_spools = await client.get_all_spools(allow_archived=include_archived)
+    except SpoolmanUnavailableError as e:
+        logger.info("Inventory stock: Spoolman unreachable: %s", e)
+        return None
+    spools: list[Any] = []
+    for raw in raw_spools:
+        try:
+            mapped = dict(_map_spoolman_spool(raw))
+        except ValueError:
+            continue
+        archived = bool(raw.get("archived"))
+        mapped["archived_at"] = (mapped.get("archived_at") or "archived") if archived else None
+        spools.append(SimpleNamespace(**mapped))
+    # Spoolman's order is not promised; by id, as the built-in path reads them,
+    # so the colour an entry shows does not change between reads.
+    spools.sort(key=lambda s: s.id)
+    return spools
 
-    query = select(Spool).order_by(Spool.id)
-    if not include_archived:
-        query = query.where(Spool.archived_at.is_(None))
-    spools = (await db.execute(query)).scalars().all()
 
-    idents = [(s, spool_override_identity(s)) for s in spools]
+def _group(spools: list[Any], collapse_idx: bool) -> list[StockEntry]:
+    """Group spools of either inventory into stock entries."""
+    idents = [(s, spool_override_identity(cast(Spool, s))) for s in spools]
     # Distinct specific idx per type + colour over the ACTIVE spools decide
     # which groups keep their idx.
     idx_seen: dict[tuple[str, str], set[str]] = {}
@@ -70,7 +114,7 @@ async def inventory_stock(
         if ident.type and ident.tray_info_idx and s.archived_at is None:
             idx_seen.setdefault((canonical_filament_type(ident.type), ident.color), set()).add(ident.tray_info_idx)
 
-    groups: dict[tuple[str, str, str], list[tuple[Spool, str]]] = {}
+    groups: dict[tuple[str, str, str], list[tuple[Any, str]]] = {}
     for s, ident in idents:
         if not ident.type:
             continue
@@ -131,7 +175,7 @@ def stock_in(entries: Iterable[StockEntry], type: str, color: str, tray_info_idx
 
 
 async def stock_for(db: AsyncSession, type: str, color: str, tray_info_idx: str) -> tuple[int, float] | None:
-    """Stock for one override; None = unknown (Spoolman, or never in the inventory)."""
+    """Stock for one override; None = unknown (Spoolman unreachable, or never in the inventory)."""
     entries = await inventory_stock(db, include_archived=True, collapse_idx=False)
     if entries is None:
         return None

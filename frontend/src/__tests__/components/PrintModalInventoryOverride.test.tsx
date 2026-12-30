@@ -1,7 +1,8 @@
 /**
  * PrintModal: filament override from the inventory (#3590). A pick made from
  * the "In inventory, not loaded" group is saved with its variant id; an
- * existing one survives an edit; Spoolman mode offers "Loaded now" only.
+ * existing one survives an edit; Spoolman mode offers it too (#4170), and an
+ * unreachable inventory offers "Loaded now" only.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -247,7 +248,7 @@ describe('PrintModal inventory override (#3590)', () => {
     expect(await screen.findByText('Filament Override')).toBeInTheDocument();
   });
 
-  it('offers no inventory group in Spoolman mode', async () => {
+  it('offers no inventory group when the inventory is unavailable (Spoolman unreachable)', async () => {
     mockBackend({ inventory: { inventory_available: false, filaments: [] } });
     renderEdit();
     const trigger = await screen.findByRole('combobox', { name: /filament override for/i });
@@ -495,12 +496,18 @@ describe('PrintModal "Show inventory colours" setting (#3590)', () => {
     ]);
   });
 
-  it('Spoolman mode hides the checkbox and requests no inventory', async () => {
+  it('Spoolman mode shows the checkbox and offers the inventory too (#4170)', async () => {
     mockBackend({ flag: true, spoolman: true });
     renderEdit();
-    await screen.findByRole('combobox', { name: /filament override for/i });
-    expect(screen.queryByRole('checkbox', { name: /show inventory colours/i })).not.toBeInTheDocument();
-    expect(inventoryRequests).toBe(0);
+    expect(await screen.findByRole('checkbox', { name: /show inventory colours/i })).toBeChecked();
+    fireEvent.click(await screen.findByRole('combobox', { name: /filament override for/i }));
+    await waitFor(() => {
+      const values = within(screen.getByRole('listbox'))
+        .getAllByRole('option')
+        .map((o) => o.getAttribute('data-value'));
+      expect(values).toContain('PLA|#0000FF|GFA05');
+    });
+    expect(inventoryRequests).toBeGreaterThan(0);
   });
 });
 

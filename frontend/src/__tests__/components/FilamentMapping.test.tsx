@@ -792,13 +792,14 @@ describe('FilamentMapping — approved colours (#3721)', () => {
   const WHITE = { color: '#FFFFFF' };
   const GREY = { color: '#8E9089', color_name: 'Grey' };
 
-  const renderMapping = (loadedColor: string, extra: Partial<React.ComponentProps<typeof FilamentMapping>> = {}) => {
+  const renderMapping = (loadedColor: string, extra: Partial<React.ComponentProps<typeof FilamentMapping>> = {}, status = {}) => {
     server.use(
       http.get('/api/v1/printers/:id/spool-assignments', () => HttpResponse.json([])),
       http.get('/api/v1/printers/:id/status', () =>
         HttpResponse.json(
           createStatus({
             ams: [{ id: 0, tray: [{ id: 0, tray_type: 'PLA', tray_color: loadedColor, tray_info_idx: '' }] }],
+            ...status,
           } as unknown as Partial<PrinterStatus>),
         ),
       ),
@@ -849,6 +850,25 @@ describe('FilamentMapping — approved colours (#3721)', () => {
       } as never,
     });
     expect(await screen.findByRole('combobox')).toHaveTextContent(/Select slot/i);
+    expect(screen.queryByTestId('forced-stand-in')).not.toBeInTheDocument();
+  });
+
+  it('does not wait for a colour on the other external spool, which no track switch moves (#4128)', async () => {
+    const extra = {
+      externalSpoolOnly: true,
+      filamentReqs: {
+        filaments: [{ slot_id: 1, type: 'PLA', ...WHITE, used_grams: 5, used_meters: 2, nozzle_id: 1, accepted: [WHITE, GREY] }],
+      } as never,
+    };
+    renderMapping('000000FF', extra, {
+      vt_tray: [
+        { id: 254, tray_type: '', tray_color: '' },
+        { id: 255, tray_type: 'PLA', tray_color: 'FFFFFFFF', tray_info_idx: '' },
+      ],
+      fila_switch: { installed: true, in_slots: [-1, 1], out_extruders: [0, 1], stat: 0, info: 2 },
+    });
+    expect(await screen.findByText('(Type not found)')).toBeInTheDocument();
+    expect(screen.getByRole('combobox')).toHaveTextContent(/Select slot/i);
     expect(screen.queryByTestId('forced-stand-in')).not.toBeInTheDocument();
   });
 

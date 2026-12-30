@@ -5,7 +5,7 @@ import { useExternalSlots } from '../../utils/externalSlot';
 import { Circle, Check, AlertTriangle, RefreshCw, ChevronDown, ChevronUp, Palette } from 'lucide-react';
 import { api } from '../../api/client';
 import type { SlotSpoolIdentity } from '../../api/client';
-import { feedsSlot, useFilamentMapping } from '../../hooks/useFilamentMapping';
+import { externalSpoolStatus, feedsSlot, useFilamentMapping } from '../../hooks/useFilamentMapping';
 import { effectivePreferLowest, filamentTypesCompatible, forcedColorsMatch, FTS_INLET_SIDE, normalizeColorForCompare } from '../../utils/amsHelpers';
 import { disambiguateColorNames, getColorName } from '../../utils/colors';
 import { MixedFilamentList } from '../MixedFilamentList';
@@ -42,6 +42,7 @@ export function FilamentMapping({
   onForceColorMatchChange,
   onApprovedColorsChange,
   keptForcedSlots,
+  externalSpoolOnly = false,
   plateLabel,
   archiveAmsMapping,
   nozzleRackChoice,
@@ -158,10 +159,15 @@ export function FilamentMapping({
     printerStatus?.ams_filament_backup,
   );
 
+  // Only the external spools for an "External spool only" job, in the slot picker too (#4128)
+  const matchedStatus = useMemo(
+    () => externalSpoolStatus(printerStatus, externalSpoolOnly),
+    [printerStatus, externalSpoolOnly],
+  );
   const { loadedFilaments, filamentComparison, hasTypeMismatch, hasColorMismatch } =
     useFilamentMapping(
       filamentReqs,
-      printerStatus,
+      matchedStatus,
       manualMappings,
       gatedPreferLowest,
       inventoryByTrayId,
@@ -513,7 +519,7 @@ export function FilamentMapping({
                     (f) =>
                       filamentTypesCompatible(f.type, item.type) &&
                       fitsAccepted(item.accepted, f.color, f.trayInfoIdx) &&
-                      !feedsSlot(item, f, ftsInstalled),
+                      !feedsSlot(item, f, matchedStatus?.fila_switch?.installed === true),
                   ));
             return (
             <div key={idx} className="space-y-1">

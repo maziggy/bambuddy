@@ -1,3 +1,4 @@
+import asyncio
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -16,6 +17,7 @@ from backend.app.core.auth import (
     queue_review_required_for,
     resolve_apikey_owner,
 )
+from backend.app.core.config import settings
 from backend.app.core.database import get_db
 from backend.app.core.permissions import Permission
 from backend.app.core.row_visibility import may_reach_row
@@ -24,6 +26,7 @@ from backend.app.models.archive import PrintArchive
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
 from backend.app.schemas.printer import HMSErrorResponse, hms_error_responses
+from backend.app.services.external_spool import external_spool_file_refusal
 from backend.app.services.print_confirmation import confirm_outcome_for_new_queue_item
 from backend.app.services.print_control import stop_print_by_user
 from backend.app.services.print_defaults import default_print_options
@@ -143,6 +146,13 @@ async def webhook_add_to_queue(
     # Cross-model safety gate (#2578, #3843), as POST /queue/ applies it.
     if mismatch := gcode_mismatch_message(archive.sliced_for_model, printer.model):
         raise HTTPException(status_code=400, detail=mismatch)
+    # Inherited from the archive below, so refused as POST /queue/ refuses it (#4128).
+    if archive.external_spool_only and (
+        refusal := await asyncio.to_thread(
+            external_spool_file_refusal, [printer.model], settings.base_dir / archive.file_path, None
+        )
+    ):
+        raise HTTPException(status_code=400, detail=refusal)
 
     # Append to the end of the queue: positions are one sequence across all
     # pending items, not one per printer (#3200).
@@ -179,6 +189,7 @@ async def webhook_add_to_queue(
         manual_start=await is_auth_enabled(db) and queue_review_required_for(await resolve_apikey_owner(db, api_key)),
         # Inherited from the archive, as POST /queue/ does (#3576)
         clears_plate=bool(archive.clears_plate),
+        external_spool_only=bool(archive.external_spool_only),
         # No print options in the request: the install's defaults.
         **await default_print_options(db),
         # The slicer's slots, as a reprint from the UI reuses them

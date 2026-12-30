@@ -52,6 +52,8 @@ class ShortTray:
     ams_id: int
     tray_id: int
     remaining_grams: float | None = None
+    # The colour name of its inventory spool, built-in or Spoolman (#4178).
+    color_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -67,6 +69,9 @@ class TodoFilament:
     rack hotend an H3C / P3C file was sliced for (#3883), "0.6" and "High
     Flow": the spool has to go in a slot whose hotend has them. Empty when the
     file names none.
+
+    ``external`` marks a filament only an external spool can provide (#4128):
+    one in an AMS does not help the job.
 
     ``short`` marks a filament that is loaded but in too little amount (#3137):
     it is not missing, a spool holds less than the job needs. ``short_trays``
@@ -86,6 +91,7 @@ class TodoFilament:
     hotend_diameter: str = ""
     hotend_volume_type: str = ""
     alt_colors: tuple[tuple[str, str], ...] = ()
+    external: bool = False
     short: bool = field(default=False, compare=False)
     short_trays: tuple[ShortTray, ...] = field(default=(), compare=False)
     required_grams: float | None = field(default=None, compare=False)
@@ -117,6 +123,7 @@ def todo_filament_from_requirement(req: Mapping) -> TodoFilament:
         hotend_diameter=hotend_diameter,
         hotend_volume_type=str(req.get("volume_type") or "").strip() if hotend_diameter else "",
         alt_colors=tuple((normalize_hex(c["color"]), c["color_name"]) for c in accepted_colors(req)[1:]),
+        external=req.get("external_only") is True,
     )
 
 
@@ -209,6 +216,7 @@ def _fil_key(filaments: Iterable[TodoFilament], trays: bool = True) -> tuple:
             f.nozzle,
             f.hotend_diameter,
             f.hotend_volume_type,
+            f.external,
             f.short,
             f.no_stock,
             tuple((t.ams_id, t.tray_id) for t in f.short_trays) if trays else (),
@@ -394,6 +402,7 @@ def build_todo(
                         "hotend_diameter": f.hotend_diameter,
                         "hotend_volume_type": f.hotend_volume_type,
                         "alt_colors": [{"color": color, "color_name": name} for color, name in f.alt_colors],
+                        "external": f.external,
                         "short": f.short,
                         "short_trays": [
                             {"ams_id": t.ams_id, "tray_id": t.tray_id, "remaining_grams": t.remaining_grams}

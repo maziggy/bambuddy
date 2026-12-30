@@ -147,6 +147,10 @@ class PrintQueueItem(Base):
     # after a successful print the queue needs no plate confirmation. Copied onto
     # the archive at dispatch, like confirm_outcome.
     clears_plate: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Only external spools are matched, never an AMS slot (#4128): the job waits
+    # for its filament there. Not ``use_ams``, which on a two-nozzle printer
+    # picks the extruder. Copied onto the archive at dispatch.
+    external_spool_only: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     # Preheat / heat-soak override (#1468). 'inherit' uses the global
     # preheat_enabled setting; 'on' / 'off' force the per-item decision. The
@@ -298,6 +302,8 @@ class PrintQueueVariant(Base):
     # This printer's slice clears its own plate (#3576); copied onto the item
     # when this candidate wins, so each alternative decides on its own.
     clears_plate: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # This file prints from the external spool only (#4128); copied the same way.
+    external_spool_only: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     # How many times this candidate has been dispatched and bounced back to
     # pending by the start-watchdog. The resolver tries least-attempted first, so

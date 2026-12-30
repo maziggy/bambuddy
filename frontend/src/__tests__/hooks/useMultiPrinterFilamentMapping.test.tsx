@@ -353,3 +353,21 @@ describe('useMultiPrinterFilamentMapping — approved colours (#3721)', () => {
     expect(pick(1)).toBe('partial');
   });
 });
+
+describe('useMultiPrinterFilamentMapping: external spool only (#4128)', () => {
+  it.each([[false, 0], [true, 254]])('with the flag %s it maps to tray %i', (externalOnly, tray) => {
+    const petg = { tray_type: 'PETG', tray_color: '76D9F4FF' };
+    statusByPrinter[9] = {
+      ams: [{ id: 0, tray: [{ id: 0, ...petg }] }],
+      vt_tray: [{ id: 254, ...petg }],
+    } as unknown as PrinterStatus;
+    const reqs = { filaments: [{ slot_id: 1, type: 'PETG', color: '#76D9F4' }] } as never;
+    const { result } = renderHook(() =>
+      useMultiPrinterFilamentMapping(
+        [9], printers, reqs, {}, {}, vi.fn(), false, undefined, null, undefined, externalOnly,
+      ),
+    );
+    expect(result.current.getFinalMapping(9)).toEqual([tray]);
+    statusByPrinter[9] = P2S_4;
+  });
+});

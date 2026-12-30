@@ -28,6 +28,7 @@ from backend.app.services.print_scheduler import (
     _NO_STOCK_SUFFIX,
     _STOCK,
     PrintScheduler,
+    _asks_for,
     _asks_of,
     _wait_asks,
     _WaitNotices,
@@ -1163,3 +1164,104 @@ def test_a_trash_hold_is_the_jobs_own_ask_without_the_wait_behind_it(files):
 
     assert _wait_asks(hold, job="job 1") == expected
     assert _wait_asks(f"{hold}; Needs PLA Red", job="job 1") == expected
+
+
+class TestRestockRelease:
+    """What a restock lets go of, and which filaments it is matched by (#3967)."""
+
+    def test_a_filament_is_matched_whole_with_its_model_label_and_nozzle(self):
+        assert _asks_for("PLA Red", "PLA Red", ())
+        assert _asks_for("PLA Red (left nozzle)", "PLA Red", ())
+        assert _asks_for("X1C: PLA Red", "PLA Red", ("P1S", "X1C"))
+        assert not _asks_for("PLA Red Matte", "PLA Red", ())
+        assert not _asks_for("P1S: PLA Red", "PLA Red", ("X1C",))
+
+    async def _release(self, ctx, item_id, held, *, in_stock=True, variants=False):
+        scheduler = PrintScheduler()
+        options = [selectinload(PrintQueueItem.variants)] if variants else []
+        async with ctx.session_maker() as db:
+            item = await db.get(PrintQueueItem, item_id, options=options)
+            scheduler._wait_notices.claim(item_id, ("printer", 1), held)
+            with patch.object(scheduler, "_has_stock", AsyncMock(return_value=in_stock)):
+                await scheduler._release_restocked_waits(db, [item])
+        return {(kind, text) for _, kind, text in scheduler._wait_notices.held_by(item_id)}
+
+    @pytest.mark.asyncio
+    async def test_only_none_left_is_let_go_of(self, ctx):
+        item_id = await _add_item(ctx, printer_id=1, filament_overrides=json.dumps(FORCED))
+        held = {(_STOCK, "PLA Earth Brown"), (_FILAMENT, "PLA Earth Brown")}
+
+        assert await self._release(ctx, item_id, held) == {(_FILAMENT, "PLA Earth Brown")}
+        assert await self._release(ctx, item_id, held, in_stock=False) == held
+
+    @pytest.mark.asyncio
+    async def test_a_versions_overrides_are_read(self, ctx):
+        item_id = await _add_item(ctx, variants=["X1C", "P1S"])
+        async with ctx.session_maker() as db:
+            await db.execute(update(PrintQueueVariant).values(filament_overrides=json.dumps(FORCED)))
+            await db.commit()
+
+        assert await self._release(ctx, item_id, {(_STOCK, "X1C: PLA Earth Brown")}, variants=True) == set()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("text", ["PA-CF Black", "PA12-CF Black"], ids=["model-matcher", "staged-hold"])
+    async def test_an_equivalent_type_is_let_go_of_by_either_name(self, ctx, text):
+        """The model matcher writes PA12-CF as its canonical PA-CF, a staged hold as PA12-CF."""
+        pa12 = [{**FORCED[0], "type": "PA12-CF", "color": "#000000", "color_name": "Black"}]
+        item_id = await _add_item(ctx, printer_id=1, filament_overrides=json.dumps(pa12))
+
+        assert await self._release(ctx, item_id, {(_STOCK, text)}) == set()
+
+
+class TestStagedLoadedCache:
+    """What a staged job's loaded-filament answer is kept by, and when it is read again (#3967)."""
+
+    def _item(self, **fields):
+        return SimpleNamespace(
+            **{
+                "id": 7,
+                "archive_id": None,
+                "library_file_id": 1,
+                "plate_id": None,
+                "filament_overrides": json.dumps(FORCED),
+                "created_by_id": None,
+                **fields,
+            }
+        )
+
+    async def _reads(self, scheduler, calls, fts=None):
+        """How often the matcher ran for *calls*, each an item, on X1C-1 with its trays unchanged."""
+        match = AsyncMock(return_value=[0])
+        status = SimpleNamespace(fila_switch=fts)
+        with (
+            patch.object(scheduler, "_tray_state", MagicMock(return_value=(("tray",),))),
+            patch.object(scheduler, "_compute_ams_mapping_for_printer", match),
+            patch.object(scheduler, "_unmatched_requirements", AsyncMock(return_value=[])),
+            patch("backend.app.services.print_scheduler.printer_manager.get_status", MagicMock(return_value=status)),
+        ):
+            for item in calls:
+                await scheduler._loaded_for(None, item, 1)
+        return match.await_count
+
+    @pytest.mark.asyncio
+    async def test_unchanged_is_not_read_again(self):
+        scheduler = PrintScheduler()
+        assert await self._reads(scheduler, [self._item(), self._item()]) == 1
+
+    @pytest.mark.asyncio
+    async def test_edited_overrides_are_read_again(self):
+        scheduler = PrintScheduler()
+        edited = self._item(filament_overrides=json.dumps([{**FORCED[0], "color": "#0000FF"}]))
+        assert await self._reads(scheduler, [self._item(), edited]) == 2
+
+    @pytest.mark.asyncio
+    async def test_two_versions_for_one_model_keep_their_own_answer(self):
+        scheduler = PrintScheduler()
+        first, second = self._item(library_file_id=1), self._item(library_file_id=2)
+        assert await self._reads(scheduler, [first, second, first, second]) == 2
+
+    @pytest.mark.asyncio
+    async def test_the_filament_track_switch_fitted_or_removed_is_read_again(self):
+        scheduler = PrintScheduler()
+        await self._reads(scheduler, [self._item()], fts=SimpleNamespace(installed=False))
+        assert await self._reads(scheduler, [self._item()], fts=SimpleNamespace(installed=True)) == 1

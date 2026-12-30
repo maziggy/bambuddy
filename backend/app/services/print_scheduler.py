@@ -12830,8 +12830,13 @@ class PrintScheduler:
                 continue
             sources = [item, *(vars(item).get("variants") or ())]
             for override in (o for source in sources for o in _forced_override_requirements(source)):
-                name = _one_spelling(_describe_filament(override, "nozzle_id"))
-                keys = {key for key in stock_keys if _asks_for(key[2], name, _item_models(item))}
+                # A model job's matcher names it by its canonical type (PA12-CF as
+                # PA-CF), a staged job's hold by the override's own.
+                names = {
+                    _one_spelling(_describe_filament({**override, "type": t}, "nozzle_id"))
+                    for t in (override["type"], canonical_filament_type(override["type"]))
+                }
+                keys = {key for key in stock_keys for name in names if _asks_for(key[2], name, _item_models(item))}
                 if keys and await self._has_stock(
                     db, override["type"] or "", override["color"] or "", override["tray_info_idx"] or ""
                 ):

@@ -451,6 +451,60 @@ class TestQueuePass:
         assert "priority in" in reason
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("colour_on_refused", [True, False])
+    async def test_a_refused_printer_ends_the_countdown_only_with_the_colour(self, ctx, colour_on_refused):
+        # X1C-1 refused an upload and is tried again by itself; the others stand idle without the red.
+        await _mode(ctx)
+        item_id = await _add_item(ctx, filament_overrides=json.dumps([RED]))
+        scheduler = PrintScheduler()
+        scheduler._upload_backoff[1] = time.monotonic() + 600
+
+        with patch.dict(LOADED, {} if colour_on_refused else {1: "0000FFFF"}):
+            await _run(ctx, scheduler, extra_patches=[_trays()])
+
+        reason = (await _get(ctx, item_id)).waiting_reason
+        assert reason.startswith(f"{WAITING} | {_refused_upload_hold_reason('X1C-1', None)}")
+        assert ("priority in" in reason) is not colour_on_refused
+
+    @pytest.mark.asyncio
+    async def test_a_wait_for_something_else_is_told_with_a_maximum_wait(self, ctx):
+        # No filament wait: every printer has the red but is off, with no plug to switch it on.
+        await _mode(ctx)
+        await _add_item(ctx, filament_overrides=json.dumps([RED]))
+        waiting = AsyncMock()
+
+        with patch.dict(LOADED, {2: "FF0000FF", 3: "FF0000FF"}):
+            await _run(ctx, PrintScheduler(), waiting=waiting, connected=lambda pid: False, extra_patches=[_trays()])
+
+        waiting.assert_awaited_once()
+        assert waiting.await_args.kwargs["waiting_reason"].startswith("Offline, no Auto On smart plug: ")
+
+    @pytest.mark.asyncio
+    async def test_a_spool_the_creator_may_not_use_is_told_with_a_maximum_wait(self, ctx):
+        # The X1C version starts on X1C-1 by itself, but P1S-4 is held for a blocked external spool.
+        await _mode(ctx)
+        await _add_item(ctx, variants=["X1C", "P1S"], filament_overrides=json.dumps([RED]), use_ams=False)
+        async with ctx.session_maker() as db:
+            await db.execute(update(PrintQueueVariant).values(filament_overrides=json.dumps([RED])))
+            await db.commit()
+        scheduler = PrintScheduler()
+        waiting = AsyncMock()
+        blocked = "It would print from a blocked spool"
+        extra = [
+            patch.object(
+                scheduler, "_creator_filament_scope", AsyncMock(return_value=SimpleNamespace(is_unrestricted=False))
+            ),
+            patch.object(scheduler, "_filament_scope_violation", AsyncMock(return_value=None)),
+            patch.object(scheduler, "_compute_ams_mapping_for_printer", AsyncMock(return_value=None)),
+            patch.object(scheduler, "_blocked_external_spools", AsyncMock(return_value=blocked)),
+        ]
+
+        with patch.dict(LOADED, {4: "FF0000FF", 5: "FF0000FF"}):
+            await _run(ctx, scheduler, waiting=waiting, idle={2, 4}.__contains__, extra_patches=[_trays(), *extra])
+
+        assert [c.kwargs["waiting_reason"] for c in waiting.await_args_list] == [blocked]
+
+    @pytest.mark.asyncio
     async def test_a_model_no_printer_has_the_colour_for_keeps_the_countdown(self, ctx):
         # X1C-1 has the red and prints, but the P1S version needs it loaded: as before.
         await _mode(ctx)

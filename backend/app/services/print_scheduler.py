@@ -4516,8 +4516,13 @@ class PrintScheduler:
                     # Not one that starts by itself: with the colour on a busy
                     # printer, the idle one without it is named, but the job needs
                     # neither priority nor a printer kept free (#3888).
-                    starts_by_itself = any(_is_filament_wait(r) for _, r in per_model_reasons) and all(
-                        i in passing_waits for i, (_, r) in enumerate(per_model_reasons) if _is_filament_wait(r)
+                    # Nor one held for a spool its creator may not use: that needs an admin.
+                    starts_by_itself = (
+                        not scope_held
+                        and any(_is_filament_wait(r) for _, r in per_model_reasons)
+                        and all(
+                            i in passing_waits for i, (_, r) in enumerate(per_model_reasons) if _is_filament_wait(r)
+                        )
                     )
                     filament_wait = (
                         filament_first
@@ -5937,6 +5942,8 @@ class PrintScheduler:
         # Printers out of dispatch after a refused upload, worded as the
         # printer's own queue rows word it: "Busy" would read as printing (#3409).
         printers_refused: list[str] = []
+        # Those of them that have the forced colours: the job starts there by itself (#3888).
+        refused_with_colour: list[str] = []
         printers_offline = []
         printers_offline_no_plug = []
         # (printer id, name, what it lacks). A printer in short_ids lacks nothing:
@@ -6093,6 +6100,8 @@ class PrintScheduler:
                 continue
             if printer.id in exclude_ids and refused_uploads and printer.id in refused_uploads:
                 printers_refused.append(_refused_upload_hold_reason(printer.name, refused_uploads[printer.id]))
+                if has_forced_colours(printer.id):
+                    refused_with_colour.append(printer.name)
                 continue
             if printer.id in exclude_ids:
                 # Printer is already claimed by another job in this scheduling run.
@@ -6400,7 +6409,7 @@ class PrintScheduler:
                     ]
                     if idle_missing:
                         if colour_on_taken is not None and not short_ids:
-                            colour_on_taken.extend([*printers_busy, *printers_offline, *printers_refused])
+                            colour_on_taken.extend([*printers_busy, *printers_offline, *refused_with_colour])
                         reasons.append(_waiting_clause(await _marked(idle_missing)))
                         if holds_out is not None:
                             holds_out.update({pid: todo for pid, todo in missing_todo.items() if pid in idle_ids})

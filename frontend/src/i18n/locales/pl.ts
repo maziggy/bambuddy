@@ -3062,7 +3062,7 @@ export default {
     maxWaitHoursPlaceholder: 'Bez limitu',
     inventoryColoursTitle: 'Kolory z magazynu w zastępowaniu filamentu',
     inventoryColours: 'Pokaż kolory z magazynu',
-    inventoryColoursDescription: 'Oferuje kolory z wbudowanego magazynu, których nie załadowano w żadnej drukarce, wraz z ich stanem. Zadanie czekające na taki kolor informuje, gdy nic już nie zostało, i może zostać wysłane powiadomienie "Brak filamentu w magazynie".',
+    inventoryColoursDescription: 'Oferuje kolory z magazynu (wbudowanego lub Spoolman), których nie załadowano w żadnej drukarce, wraz z ich stanem. Zadanie czekające na taki kolor informuje, gdy nic już nie zostało, i może zostać wysłane powiadomienie "Brak filamentu w magazynie".',
     dispatchOrderTitle: 'Kolejność drukarek dla zadań na dowolny model',
     dispatchOrderDescription: 'Gdy zadanie trafia do kolejki dla dowolnej drukarki danego modelu, to ustawienie decyduje, która z drukarek mogących je przyjąć je dostanie. Drukarka zajęta, offline lub z małą ilością filamentu jest pomijana, niezależnie od kolejności.',
     dispatchOrderLabel: 'Wybierz drukarkę',

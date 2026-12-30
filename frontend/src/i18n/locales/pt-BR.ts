@@ -2989,7 +2989,7 @@ export default {
     maxWaitHoursPlaceholder: 'Sem limite',
     inventoryColoursTitle: 'Cores do inventário na substituição de filamento',
     inventoryColours: 'Mostrar cores do inventário',
-    inventoryColoursDescription: 'Oferece cores do inventário integrado que nenhuma impressora tem carregadas, com o respectivo estoque. Um trabalho que espera por essa cor informa quando não resta nenhuma, e a notificação "Filamento esgotado" pode ser enviada.',
+    inventoryColoursDescription: 'Oferece cores do inventário (integrado ou Spoolman) que nenhuma impressora tem carregadas, com o respectivo estoque. Um trabalho que espera por essa cor informa quando não resta nenhuma, e a notificação "Filamento esgotado" pode ser enviada.',
     dispatchOrderTitle: 'Ordem das impressoras para trabalhos de qualquer modelo',
     dispatchOrderDescription: 'Quando um trabalho entra na fila para qualquer impressora de um modelo, isto decide qual das impressoras que podem recebê-lo fica com ele. Uma impressora ocupada, offline ou com pouco filamento é pulada, seja qual for a ordem.',
     dispatchOrderLabel: 'Escolher a impressora',

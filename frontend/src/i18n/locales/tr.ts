@@ -3038,7 +3038,7 @@ export default {
     maxWaitHoursPlaceholder: 'Sınır yok',
     inventoryColoursTitle: 'Filament geçersiz kılmada envanter renkleri',
     inventoryColours: 'Envanter renklerini göster',
-    inventoryColoursDescription: 'Hiçbir yazıcıda yüklü olmayan yerleşik envanter renklerini stok bilgisiyle sunar. Böyle bir rengi bekleyen iş, hiç kalmadığında bunu belirtir ve "Filament Stokta Yok" bildirimi gönderilebilir.',
+    inventoryColoursDescription: 'Hiçbir yazıcıda yüklü olmayan envanterdeki (yerleşik veya Spoolman) renkleri stok bilgisiyle sunar. Böyle bir rengi bekleyen iş, hiç kalmadığında bunu belirtir ve "Filament Stokta Yok" bildirimi gönderilebilir.',
     dispatchOrderTitle: 'Herhangi Model İşleri için Yazıcı Sırası',
     dispatchOrderDescription: 'Bir iş, bir modelin herhangi bir yazıcısı için kuyruğa alındığında, onu alabilecek yazıcılardan hangisinin alacağını bu ayar belirler. Meşgul, çevrimdışı veya filamenti az olan yazıcı, sıra ne olursa olsun atlanır.',
     dispatchOrderLabel: 'Yazıcıyı seç',

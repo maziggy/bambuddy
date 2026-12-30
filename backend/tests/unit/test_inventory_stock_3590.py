@@ -1,4 +1,4 @@
-"""Built-in inventory stock grouping and lookup (#3590)."""
+"""Inventory stock grouping and lookup (#3590), built-in and Spoolman (#4170)."""
 
 from datetime import datetime
 
@@ -96,11 +96,84 @@ async def test_stock_in_is_pure():
     assert stock_in([], "PLA", "#FF0000", "") is None
 
 
-async def test_spoolman_mode_is_unknown(db_session):
-    db_session.add_all([Settings(key="spoolman_enabled", value="true"), _spool()])
-    await db_session.commit()
-    assert await inventory_stock(db_session) is None
-    assert await stock_for(db_session, "PLA", "#FF0000", "") is None
+def _spoolman_spool(spool_id: int, color_hex: str = "FF0000", remaining: float = 750.0, **kw) -> dict:
+    spool = {
+        "id": spool_id,
+        "filament": {"id": 7, "name": "PLA Basic", "material": "PLA", "color_hex": color_hex, "weight": 1000},
+        "remaining_weight": remaining,
+        "used_weight": 1000 - remaining,
+        "registered": "2024-01-01T00:00:00+00:00",
+        "archived": False,
+        "extra": {},
+    }
+    spool.update(kw)
+    return spool
+
+
+def _spoolman(spools=None, error=None):
+    """get_spoolman_client stand-in; the built-in spools must not be read."""
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    client = MagicMock()
+    if error is not None:
+        client.get_all_spools = AsyncMock(side_effect=error)
+    else:
+
+        async def get_all_spools(allow_archived: bool = False):
+            return [s for s in spools or [] if allow_archived or not s.get("archived")]
+
+        client.get_all_spools = AsyncMock(side_effect=get_all_spools)
+    return patch("backend.app.services.spoolman.get_spoolman_client", AsyncMock(return_value=client))
+
+
+class TestSpoolmanMode:
+    """Spoolman's spools are the stock in Spoolman mode (#4170)."""
+
+    @pytest.fixture(autouse=True)
+    async def _spoolman_on(self, db_session):
+        # A built-in spool that must not show up: Spoolman owns the inventory.
+        db_session.add_all([Settings(key="spoolman_enabled", value="true"), _spool(rgba="0000FFFF")])
+        await db_session.commit()
+
+    async def test_spools_are_grouped_and_counted(self, db_session):
+        spools = [_spoolman_spool(1), _spoolman_spool(2, remaining=250.0), _spoolman_spool(3, color_hex="00FF00")]
+        with _spoolman(spools):
+            entries = await inventory_stock(db_session)
+        by_color = {e.color: e for e in entries}
+        assert set(by_color) == {"#FF0000", "#00FF00"}
+        assert (by_color["#FF0000"].type, by_color["#FF0000"].spool_count) == ("PLA", 2)
+        assert by_color["#FF0000"].remaining_grams == 1000.0
+
+    async def test_an_archived_spool_is_no_stock(self, db_session):
+        # Archived without a date: the flag decides, not the mapped date.
+        spools = [_spoolman_spool(1, archived=True, last_used=None, registered=None)]
+        with _spoolman(spools):
+            assert await inventory_stock(db_session) == []
+            assert await stock_for(db_session, "PLA", "#FF0000", "") == (0, 0.0)
+
+    async def test_an_empty_spool_counts_as_none_left(self, db_session):
+        with _spoolman([_spoolman_spool(1, remaining=0.0)]):
+            assert await stock_for(db_session, "PLA", "#FF0000", "") == (0, 0.0)
+
+    async def test_an_unreachable_spoolman_is_unknown(self, db_session):
+        from backend.app.services.spoolman import SpoolmanUnavailableError
+
+        with _spoolman(error=SpoolmanUnavailableError("refused")):
+            assert await inventory_stock(db_session) is None
+            assert await stock_for(db_session, "PLA", "#FF0000", "") is None
+
+    async def test_no_spoolman_client_is_unknown(self, db_session):
+        from unittest.mock import AsyncMock, patch
+
+        with patch("backend.app.services.spoolman.get_spoolman_client", AsyncMock(return_value=None)):
+            assert await inventory_stock(db_session) is None
+
+    async def test_a_spool_without_an_id_is_skipped(self, db_session):
+        broken = _spoolman_spool(1)
+        del broken["id"]
+        with _spoolman([broken, _spoolman_spool(2)]):
+            (entry,) = await inventory_stock(db_session)
+        assert entry.spool_count == 1
 
 
 async def test_stock_for_matching_rule(db_session):

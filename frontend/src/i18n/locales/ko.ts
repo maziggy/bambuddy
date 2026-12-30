@@ -2911,7 +2911,7 @@ export default {
     maxWaitHoursPlaceholder: '제한 없음',
     inventoryColoursTitle: '필라멘트 재정의의 재고 색상',
     inventoryColours: '재고 색상 표시',
-    inventoryColoursDescription: '어떤 프린터에도 로드되지 않은 내장 재고의 색상을 재고량과 함께 제안합니다. 이런 색상을 기다리는 작업에는 재고가 없을 때 그 사실이 표시되며, "필라멘트 재고 소진" 알림을 보낼 수 있습니다.',
+    inventoryColoursDescription: '어떤 프린터에도 로드되지 않은 재고(내장 또는 Spoolman)의 색상을 재고량과 함께 제안합니다. 이런 색상을 기다리는 작업에는 재고가 없을 때 그 사실이 표시되며, "필라멘트 재고 소진" 알림을 보낼 수 있습니다.',
     dispatchOrderTitle: '모델 지정 작업의 프린터 순서',
     dispatchOrderDescription: '어느 프린터든 상관없는 모델 지정 작업이 대기열에 들어갈 때, 받을 수 있는 프린터 중 어느 것이 맡을지 이 설정이 정합니다. 사용 중이거나 오프라인이거나 필라멘트가 부족한 프린터는 순서와 관계없이 건너뜁니다.',
     dispatchOrderLabel: '프린터 선택 기준',

@@ -3033,7 +3033,7 @@ export default {
     maxWaitHoursPlaceholder: '無制限',
     inventoryColoursTitle: 'フィラメントオーバーライドでの在庫の色',
     inventoryColours: '在庫の色を表示',
-    inventoryColoursDescription: 'どのプリンターにも装着されていない、内蔵在庫の色を在庫数とともに提示します。そのような色を待つジョブには在庫が残っていないことが表示され、「フィラメント在庫切れ」通知を送信できます。',
+    inventoryColoursDescription: 'どのプリンターにも装着されていない、在庫（内蔵または Spoolman）の色を在庫数とともに提示します。そのような色を待つジョブには在庫が残っていないことが表示され、「フィラメント在庫切れ」通知を送信できます。',
     dispatchOrderTitle: '機種指定ジョブのプリンター順序',
     dispatchOrderDescription: '機種内のどのプリンターでもよいジョブをキューに入れたとき、受け取れるプリンターのうちどれが取るかをこの設定で決めます。使用中、オフライン、フィラメント不足のプリンターは、順序にかかわらず飛ばされます。',
     dispatchOrderLabel: 'プリンターの選び方',

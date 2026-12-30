@@ -3034,7 +3034,7 @@ export default {
     maxWaitHoursPlaceholder: 'Keine Begrenzung',
     inventoryColoursTitle: 'Inventarfarben in der Filament-Überschreibung',
     inventoryColours: 'Inventarfarben anzeigen',
-    inventoryColoursDescription: 'Bietet Farben aus dem eingebauten Inventar an, die in keinem Drucker geladen sind, samt Bestand. Ein Auftrag, der auf eine solche Farbe wartet, nennt es, wenn nichts mehr da ist, und die Benachrichtigung "Filament nicht auf Lager" kann gesendet werden.',
+    inventoryColoursDescription: 'Bietet Farben aus dem Inventar (eingebaut oder Spoolman) an, die in keinem Drucker geladen sind, samt Bestand. Ein Auftrag, der auf eine solche Farbe wartet, nennt es, wenn nichts mehr da ist, und die Benachrichtigung "Filament nicht auf Lager" kann gesendet werden.',
     dispatchOrderTitle: 'Druckerreihenfolge für Aufträge an ein beliebiges Modell',
     dispatchOrderDescription: 'Wird ein Auftrag für irgendeinen Drucker eines Modells eingereiht, entscheidet dies, welcher der möglichen Drucker ihn bekommt. Ein Drucker, der beschäftigt, offline oder knapp an Filament ist, wird übergangen, egal wie die Reihenfolge ist.',
     dispatchOrderLabel: 'Drucker wählen',

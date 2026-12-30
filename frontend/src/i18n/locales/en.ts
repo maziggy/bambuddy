@@ -3056,7 +3056,7 @@ export default {
     maxWaitHoursPlaceholder: 'No limit',
     inventoryColoursTitle: 'Inventory Colours in the Filament Override',
     inventoryColours: 'Show inventory colours',
-    inventoryColoursDescription: 'Offers colours from the built-in inventory that no printer has loaded, with their stock. A job waiting for such a colour says when none is left, and the "Filament Out of Stock" notification can be sent.',
+    inventoryColoursDescription: 'Offers colours from the inventory (built-in or Spoolman) that no printer has loaded, with their stock. A job waiting for such a colour says when none is left, and the "Filament Out of Stock" notification can be sent.',
     dispatchOrderTitle: 'Printer Order for Any-Model Jobs',
     dispatchOrderDescription: 'When a job is queued for any printer of a model, this decides which of the printers that can take it gets it. A printer that is busy, offline or short of filament is passed over, whatever the order.',
     dispatchOrderLabel: 'Pick the printer',

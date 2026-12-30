@@ -108,6 +108,9 @@ class MaintenanceLogEntry(Base):
     # NULL when authentication is off.
     performed_by_username: Mapped[str | None] = mapped_column(String(100), nullable=True)
     performed_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), index=True)
+    # When the entry was recorded, for maintenance logged after the fact with
+    # an earlier performed_at (#3923). NULL: recorded as it was done.
+    recorded_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # The maintenance_history row written with it. That row goes with its
     # printer task, so the link is SET NULL: left dangling, SQLite would give
     # its id to the next reset, possibly another printer's, and deleting this

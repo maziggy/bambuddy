@@ -50,6 +50,8 @@ class ShortTray:
     ams_id: int
     tray_id: int
     remaining_grams: float | None = None
+    # The colour name of its inventory spool, built-in or Spoolman (#4178).
+    color_name: str | None = None
 
 
 @dataclass(frozen=True)

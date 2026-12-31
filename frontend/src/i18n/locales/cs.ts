@@ -3416,6 +3416,8 @@ export default {
     timeFormat: 'Formát času',
     timeFormat12: '12hodinový (3:30 PM)',
     timeFormat24: '24hodinový (15:30)',
+    numberFormat: 'Formát čísel',
+    numberFormatDescription: 'Jak se zapisují náklady, hmotnosti a další hodnoty. Exporty CSV ponechávají prostá čísla.',
     defaultPrinter: 'Výchozí tiskárna',
     defaultPrinterDescription: 'Předvybrat tuto tiskárnu pro nahrávání, opakované tisky a další operace.',
     slicerBambuStudio: 'Bambu Studio',

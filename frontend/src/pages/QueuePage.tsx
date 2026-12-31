@@ -108,6 +108,7 @@ import { buildLoadedFilaments, type LoadedFilament } from '../hooks/useFilamentM
 import { useExternalSlots } from '../utils/externalSlot';
 import { hasGcodeSnippets, useUiSettings } from '../hooks/useUiSettings';
 import { formatWaitingReason, isPlateConfirmationWaitingReason, isShortFilamentWaitingReason } from '../utils/waitingReason';
+import { formatNumber } from '../utils/number';
 
 
 type QueueFilamentDisplay = {
@@ -318,7 +319,7 @@ function QueueFilamentList({ filaments }: { filaments: QueueFilamentDisplay[] })
 }
 
 function formatWeight(g: number, useKg = false): string {
-  if (useKg && g >= 1000) return `${(g / 1000).toFixed(1)}kg`;
+  if (useKg && g >= 1000) return `${formatNumber(g / 1000, 1)}kg`;
   return `${Math.round(g)}g`;
 }
 

@@ -3264,6 +3264,8 @@ export default {
     timeFormat: "Формат времени",
     timeFormat12: "12-часовой (3:30 PM)",
     timeFormat24: "24-часовой (15:30)",
+    numberFormat: "Формат чисел",
+    numberFormatDescription: "Как записываются стоимость, вес и другие значения. Экспорт в CSV сохраняет обычные числа.",
     defaultPrinter: "Принтер по умолчанию",
     defaultPrinterDescription: "Предварительно выбирать этот принтер при загрузке файлов, повторной печати и других операциях.",
     slicerBambuStudio: "Bambu Studio",

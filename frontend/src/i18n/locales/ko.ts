@@ -3254,6 +3254,8 @@ export default {
     timeFormat: '시간 형식',
     timeFormat12: '12시간 (오후 3:30)',
     timeFormat24: '24시간 (15:30)',
+    numberFormat: '숫자 형식',
+    numberFormatDescription: '비용, 무게 및 기타 수치를 표시하는 방식입니다. CSV 내보내기는 일반 숫자를 유지합니다.',
     defaultPrinter: '기본 프린터',
     defaultPrinterDescription: '업로드, 재인쇄 등 작업에서 이 프린터를 미리 선택합니다.',
     slicerBambuStudio: 'Bambu Studio',

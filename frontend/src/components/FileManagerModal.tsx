@@ -31,6 +31,7 @@ import { GcodeToolpathViewer } from './GcodeToolpathViewer';
 import type { PlateMetadata } from '../types/plates';
 import { useToast } from '../contexts/ToastContext';
 import { formatFileSize } from '../utils/file';
+import { formatNumber } from '../utils/number';
 
 interface FileManagerModalProps {
   printerId: number;
@@ -214,7 +215,7 @@ function PrinterFileViewerModal({ printerId, filePath, filename, onClose }: Prin
                         <span>{t('modelViewer.eta', { minutes: Math.round(selectedPlate.print_time_seconds / 60) })}</span>
                       )}
                       {selectedPlate.filament_used_grams != null && (
-                        <span>{selectedPlate.filament_used_grams.toFixed(1)} g</span>
+                        <span>{formatNumber(selectedPlate.filament_used_grams, 1)} g</span>
                       )}
                       {selectedPlate.filaments.length > 0 && (
                         <span>{t('modelViewer.filamentCount', { count: selectedPlate.filaments.length })}</span>

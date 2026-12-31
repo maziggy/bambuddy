@@ -1750,6 +1750,7 @@ export interface AppSettings {
   // Date/time format settings
   date_format: 'system' | 'us' | 'eu' | 'iso';
   time_format: 'system' | '12h' | '24h';
+  number_format?: 'system' | 'dot' | 'comma' | 'space';  // #4189
   // Filament tracking
   disable_filament_warnings: boolean;  // Disable filament warnings (print insufficiency and assignment mismatch)
   prefer_lowest_filament: boolean;  // When multiple spools match, prefer lowest remaining filament
@@ -7333,6 +7334,7 @@ export const api = {
       camera_view_mode?: 'window' | 'embedded';
       time_format?: 'system' | '12h' | '24h';
       date_format?: string;
+      number_format?: 'system' | 'dot' | 'comma' | 'space';
       drying_presets?: string;
       ams_humidity_thresholds?: string;
       ams_humidity_good?: number;

@@ -3440,6 +3440,8 @@ export default {
     timeFormat: 'Tidsformat',
     timeFormat12: '12-timmars (3:30 PM)',
     timeFormat24: '24-timmars (15:30)',
+    numberFormat: 'Talformat',
+    numberFormatDescription: 'Hur kostnader, vikter och andra belopp skrivs. CSV-exporter behåller vanliga tal.',
     defaultPrinter: 'Standardskrivare',
     defaultPrinterDescription: 'Förvälj denna skrivare för uppladdningar, omutskrifter och andra operationer.',
     slicerBambuStudio: 'Bambu Studio',

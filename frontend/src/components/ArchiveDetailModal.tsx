@@ -46,6 +46,7 @@ import { formatFileSize } from '../utils/file';
 import { invalidateArchiveAndProjectViews } from '../utils/projectQueries';
 import { isSlicedFile, openInSlicerWithToken, resolveDesktopSlicer } from '../utils/slicer';
 import { verdictSourceKey } from '../utils/verdictSource';
+import { formatNumber } from '../utils/number';
 
 const RUN_STATUS_CLASSES: Record<string, string> = {
   completed: 'bg-bambu-green/20 text-bambu-green',
@@ -266,7 +267,7 @@ export function ArchiveDetailModal({ archiveId, onClose }: { archiveId: number; 
   const goodCount = archive.successful_run_count ?? 0;
   const estimate = [
     archive.print_time_seconds ? formatDuration(archive.print_time_seconds) : null,
-    archive.filament_used_grams ? `${archive.filament_used_grams.toFixed(1)} g` : null,
+    archive.filament_used_grams ? `${formatNumber(archive.filament_used_grams, 1)} g` : null,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -769,7 +770,7 @@ function PlateCard({
     last?.duration_seconds && plate.print_time_seconds ? estimateDelta(last.duration_seconds, plate.print_time_seconds) : null;
   const estimate = [
     plate.print_time_seconds ? formatDuration(plate.print_time_seconds) : null,
-    plate.filament_used_grams ? `${plate.filament_used_grams.toFixed(1)} g` : null,
+    plate.filament_used_grams ? `${formatNumber(plate.filament_used_grams, 1)} g` : null,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -947,8 +948,8 @@ function RunRow({
   const grams =
     run.filament_used_grams != null
       ? run.estimate_grams
-        ? t('archivePage.withEstimate', { value: `${run.filament_used_grams.toFixed(1)} g`, estimate: `${run.estimate_grams.toFixed(1)} g` })
-        : `${run.filament_used_grams.toFixed(1)} g`
+        ? t('archivePage.withEstimate', { value: `${formatNumber(run.filament_used_grams, 1)} g`, estimate: `${formatNumber(run.estimate_grams, 1)} g` })
+        : `${formatNumber(run.filament_used_grams, 1)} g`
       : '—';
   // Its filament as the print log shows it: a dot per colour, then the types.
   // Its photos and video are in its details.
@@ -1028,7 +1029,7 @@ function RunRow({
         </span>
         <span>{time}</span>
         <span>{grams}</span>
-        <span>{run.cost != null ? `${currency}${run.cost.toFixed(2)}` : '—'}</span>
+        <span>{run.cost != null ? `${currency}${formatNumber(run.cost, 2)}` : '—'}</span>
         <span className="flex items-center gap-2 min-w-0 text-bambu-gray-light" data-testid="run-filament">
           {colors.length > 0 && (
             <span className="flex items-center gap-0.5 flex-wrap shrink-0">
@@ -1084,8 +1085,8 @@ function RunRow({
               <>
                 <dt className="text-bambu-gray">{t('archivePage.energy')}</dt>
                 <dd className="text-white">
-                  {`${run.energy_kwh.toFixed(2)} kWh`}
-                  {run.energy_cost != null && ` · ${currency}${run.energy_cost.toFixed(2)}`}
+                  {`${formatNumber(run.energy_kwh, 2)} kWh`}
+                  {run.energy_cost != null && ` · ${currency}${formatNumber(run.energy_cost, 2)}`}
                 </dd>
               </>
             )}

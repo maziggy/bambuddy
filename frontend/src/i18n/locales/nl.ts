@@ -3408,6 +3408,8 @@ export default {
     timeFormat: 'Tijdnotatie',
     timeFormat12: '12-uurs (3:30 PM)',
     timeFormat24: '24-uurs (15:30)',
+    numberFormat: 'Getalnotatie',
+    numberFormatDescription: 'Hoe kosten, gewichten en andere bedragen worden geschreven. CSV-exports houden gewone getallen.',
     defaultPrinter: 'Standaardprinter',
     defaultPrinterDescription: 'Selecteer deze printer vooraf voor uploads, opnieuw afdrukken en andere bewerkingen.',
     slicerBambuStudio: 'Bambu Studio',

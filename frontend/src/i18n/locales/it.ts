@@ -3342,6 +3342,8 @@ export default {
     timeFormat: 'Formato ora',
     timeFormat12: '12 ore (3:30 PM)',
     timeFormat24: '24 ore (15:30)',
+    numberFormat: 'Formato numeri',
+    numberFormatDescription: 'Come vengono scritti costi, pesi e altri valori. Le esportazioni CSV mantengono numeri semplici.',
     defaultPrinter: 'Stampante predefinita',
     defaultPrinterDescription: 'Preseleziona questa stampante per upload, ristampe e altre operazioni.',
     slicerBambuStudio: 'Bambu Studio',

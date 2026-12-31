@@ -2,9 +2,10 @@ import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
 import { FilamentSwatch } from './FilamentSwatch';
 import type { ColorStock } from '../utils/inventoryGrouping';
+import { formatNumber } from '../utils/number';
 
 function formatStock(g: number): string {
-  return g >= 1000 ? `${(g / 1000).toFixed(1)} kg` : `${Math.round(g)} g`;
+  return g >= 1000 ? `${formatNumber(g / 1000, 1)} kg` : `${Math.round(g)} g`;
 }
 
 /** What is left of each material, subtype and colour (#3284). */

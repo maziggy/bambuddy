@@ -9,6 +9,7 @@ import { FileText, Minus, Plus, Wand2, Zap } from 'lucide-react';
 import { parseUTCDate } from '../../utils/date';
 import { useKioskDevice } from '../../hooks/useKioskDevice';
 import { NO_AUTOFILL, NO_AUTOFILL_SECRET } from '../../utils/noAutofill';
+import { formatNumber } from '../../utils/number';
 
 
 function formatUptime(seconds: number): string {
@@ -647,7 +648,7 @@ function ScaleTab({ device, weight, weightStable, rawAdc }: {
             <div className="flex items-center gap-2">
               <div className={`w-2 h-2 rounded-full ${weightStable ? 'bg-green-500' : 'bg-amber-500 animate-pulse'}`} />
               <span className="text-lg font-mono text-zinc-200">
-                {weight !== null ? `${weight.toFixed(1)} g` : '-- g'}
+                {weight !== null ? `${formatNumber(weight, 1)} g` : '-- g'}
               </span>
             </div>
             <div className="text-xs text-zinc-500 text-right">
@@ -712,7 +713,7 @@ function ScaleTab({ device, weight, weightStable, rawAdc }: {
         <div className="flex items-center gap-2 bg-zinc-800 rounded-lg px-3 py-1.5 mb-1.5">
           <div className={`w-2 h-2 rounded-full shrink-0 ${weightStable ? 'bg-green-500' : 'bg-amber-500 animate-pulse'}`} />
           <span className="text-sm font-mono text-zinc-200">
-            {weight !== null ? `${weight.toFixed(1)} g` : '-- g'}
+            {weight !== null ? `${formatNumber(weight, 1)} g` : '-- g'}
           </span>
           <span className={`text-xs ml-auto ${weightStable ? 'text-green-400' : 'text-amber-400'}`}>
             {weightStable ? t('spoolbuddy.settings.stable', 'Stable') : t('spoolbuddy.settings.settling', 'Settling...')}

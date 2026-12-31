@@ -3391,6 +3391,8 @@ export default {
     timeFormat: 'Saat Formatı',
     timeFormat12: '12 saat (3:30 PM)',
     timeFormat24: '24 saat (15:30)',
+    numberFormat: 'Sayı biçimi',
+    numberFormatDescription: 'Maliyetlerin, ağırlıkların ve diğer değerlerin nasıl yazıldığı. CSV dışa aktarımları düz sayıları korur.',
     defaultPrinter: 'Varsayılan Yazıcı',
     defaultPrinterDescription: 'Yüklemeler, tekrar baskılar ve diğer işlemler için bu yazıcıyı önceden seç.',
     slicerBambuStudio: 'Bambu Studio',

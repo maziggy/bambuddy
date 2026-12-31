@@ -3387,6 +3387,8 @@ export default {
     timeFormat: '時間格式',
     timeFormat12: '12小時制 (3:30 PM)',
     timeFormat24: '24小時制 (15:30)',
+    numberFormat: '數字格式',
+    numberFormatDescription: '費用、重量等數值的書寫方式。CSV 匯出保留一般數字。',
     defaultPrinter: '預設印表機',
     defaultPrinterDescription: '為上傳、重印和其他操作預選此印表機。',
     slicerBambuStudio: 'Bambu Studio',

@@ -23,10 +23,12 @@ from backend.app.models.printer import Printer
 from backend.app.services.inventory_stock import StockEntry
 from backend.app.services.notification_content import NotificationFilament
 from backend.app.services.print_scheduler import (
+    _FILAMENT,
     _HAS_PRIORITY,
     _NO_STOCK_SUFFIX,
     PrintScheduler,
     _refused_upload_hold_reason,
+    _WaitNotices,
 )
 from backend.app.services.queue_todo import KIND_LOAD_FILAMENT, TodoFilament, TodoJob, build_todo
 from backend.tests.unit.test_scheduler_loaded_filament_first_3587 import (
@@ -529,6 +531,157 @@ class TestQueuePass:
         assert "priority" not in told
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("on", [False, True])
+    @pytest.mark.parametrize(
+        ("what", "words"),
+        [("offline", "Offline, no Auto On smart plug: X1C-3"), ("plates", "Plate changer empty: X1C-3")],
+    )
+    async def test_what_joins_a_told_colour_wait_is_told_without_a_maximum_wait(self, ctx, what, words, on):
+        # The red for X1C-2 is told first. X1C-3 then needs someone, with no pass
+        # in between in which every printer is busy.
+        await _mode(ctx, on=on, hours="None")
+        await _add_item(ctx, filament_overrides=json.dumps([RED]))
+        scheduler = PrintScheduler()
+        waiting = AsyncMock()
+
+        with patch.dict(LOADED, {3: "FF0000FF"} if what == "offline" else {}):
+            for _ in range(2):
+                await _run(ctx, scheduler, waiting=waiting, idle=lambda pid: pid == 2, extra_patches=[_trays()])
+            connected = await self._third_needs_someone(ctx, what)
+            for _ in range(2):
+                await _run(
+                    ctx,
+                    scheduler,
+                    waiting=waiting,
+                    idle=lambda pid: pid == 2,
+                    connected=connected,
+                    extra_patches=[_trays()],
+                )
+
+        told = [c.kwargs["waiting_reason"] for c in waiting.await_args_list]
+        assert len(told) == 2, told
+        assert words not in told[0]
+        assert words in told[1]
+
+    @pytest.mark.asyncio
+    async def test_what_joins_as_the_job_stops_starting_by_itself_is_told(self, ctx):
+        # Loaded filament first without a limit: the red for X1C-2 is told while X1C-1 prints
+        # with it. Then X1C-1 goes off and X1C-3 runs out of plates in the same pass.
+        await _mode(ctx, hours="None")
+        item_id = await _add_item(ctx, filament_overrides=json.dumps([RED]))
+        scheduler = PrintScheduler()
+        waiting = AsyncMock()
+
+        await _run(ctx, scheduler, waiting=waiting, idle=lambda pid: pid == 2, extra_patches=[_trays()])
+        await self._third_needs_someone(ctx, "plates")
+        for _ in range(2):
+            await _run(
+                ctx,
+                scheduler,
+                waiting=waiting,
+                idle=lambda pid: pid == 2,
+                connected=lambda pid: pid != 1,
+                extra_patches=[_trays()],
+            )
+
+        told = [c.kwargs["waiting_reason"] for c in waiting.await_args_list]
+        assert len(told) == 2, told
+        assert "Plate changer empty: X1C-3" in told[1]
+        assert (await _get(ctx, item_id)).waiting_reason == told[1]
+
+    @pytest.mark.asyncio
+    async def test_priority_is_told_once_while_the_printer_with_the_colour_comes_and_goes(self, ctx):
+        # Past the wait limit. X1C-1 prints with the red and has no smart plug: each time it
+        # loses its connection the job has priority, and starts by itself once it is back.
+        await _mode(ctx)
+        item_id = await _add_item(ctx, filament_overrides=json.dumps([RED]), age_hours=49)
+        scheduler = PrintScheduler()
+        waiting = AsyncMock()
+        reasons = []
+
+        for online in (True, False, True, False, True, False):
+            await _run(
+                ctx,
+                scheduler,
+                waiting=waiting,
+                idle=lambda pid: pid != 1,
+                connected=lambda pid, o=online: o or pid != 1,
+                extra_patches=[_trays()],
+            )
+            reasons.append((await _get(ctx, item_id)).waiting_reason)
+
+        assert [r.endswith(_HAS_PRIORITY) for r in reasons] == [False, True] * 3
+        assert waiting.await_count == 1, [c.kwargs["waiting_reason"] for c in waiting.await_args_list]
+
+    def test_priority_stays_told_while_the_job_is_being_sent(self):
+        # The job told of is matched to a printer; another one shows the same filament without
+        # the priority. A refused upload that hands the job back does not tell it again.
+        scope = ("model", ("X1C",))
+        priority = {(_FILAMENT, "PLA (Red)" + _HAS_PRIORITY)}
+        notices = _WaitNotices()
+        assert notices.claim(1, scope, priority)
+        notices.settle({1: (scope, priority)})
+
+        notices.settle({1: None, 2: (scope, {(_FILAMENT, "PLA (Red)")})})
+        assert not notices.claim(1, scope, priority)
+
+        # Another filament in its place ends the ask.
+        notices.settle({1: None, 2: (scope, {(_FILAMENT, "PLA (Blue)")})})
+        assert notices.claim(1, scope, priority)
+
+    @pytest.mark.asyncio
+    async def test_a_printer_going_off_as_a_countdown_ends_is_told(self, ctx):
+        # No printer has the red: the countdown runs. Then X1C-1 is given the red and prints,
+        # which ends it, and X1C-3 goes off with the red in the same pass.
+        await _mode(ctx)
+        item_id = await _add_item(ctx, filament_overrides=json.dumps([RED]))
+        scheduler = PrintScheduler()
+        waiting = AsyncMock()
+
+        with patch.dict(LOADED, {1: "0000FFFF"}):
+            await _run(ctx, scheduler, waiting=waiting, idle=lambda pid: pid == 2, extra_patches=[_trays()])
+        assert "priority in" in (await _get(ctx, item_id)).waiting_reason
+        waiting.assert_not_awaited()
+        with patch.dict(LOADED, {3: "FF0000FF"}):
+            await _run(
+                ctx,
+                scheduler,
+                waiting=waiting,
+                idle=lambda pid: pid == 2,
+                connected=lambda pid: pid != 3,
+                extra_patches=[_trays()],
+            )
+
+        waiting.assert_awaited_once()
+        assert "Offline, no Auto On smart plug: X1C-3" in waiting.await_args.kwargs["waiting_reason"]
+
+    @pytest.mark.asyncio
+    async def test_a_printer_going_off_next_to_a_refused_upload_is_told(self, ctx):
+        # Every printer has the red. X1C-1 refused an upload and the others print, then X1C-3 goes off.
+        await _mode(ctx)
+        item_id = await _add_item(ctx, filament_overrides=json.dumps([RED]))
+        scheduler = PrintScheduler()
+        scheduler._upload_backoff[1] = time.monotonic() + 600
+        waiting = AsyncMock()
+
+        with patch.dict(LOADED, {2: "FF0000FF", 3: "FF0000FF"}):
+            for connected in (lambda pid: True, lambda pid: pid != 3):
+                await _run(
+                    ctx,
+                    scheduler,
+                    waiting=waiting,
+                    idle=lambda pid: False,
+                    connected=connected,
+                    extra_patches=[_trays()],
+                )
+                if connected(3):
+                    waiting.assert_not_awaited()
+                    assert _refused_upload_hold_reason("X1C-1", None) in (await _get(ctx, item_id)).waiting_reason
+
+        waiting.assert_awaited_once()
+        assert "Offline, no Auto On smart plug: X1C-3" in waiting.await_args.kwargs["waiting_reason"]
+
+    @pytest.mark.asyncio
     async def test_what_another_model_asks_for_is_told_with_a_maximum_wait(self, ctx):
         # The X1C version starts on X1C-1 by itself; both P1S have the red but are off without a plug.
         await _mode(ctx)
@@ -864,6 +1017,39 @@ class TestTakingTurns:
         told = [c.kwargs["waiting_reason"] for c in waiting.await_args_list]
         assert len(told) == 2, told
         assert told[1] == blocked
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("on", "hours"), [(False, "48"), (True, "None"), (True, "48")])
+    async def test_a_spool_the_creator_may_not_use_joins_a_colour_wait(self, ctx, on, hours):
+        # Red is asked for on X1C-2 while X1C-1 prints with it. Directly after, P1S-4 is
+        # free with the red, but would print from a blocked external spool.
+        await _mode(ctx, on=on, hours=hours)
+        await _add_item(ctx, variants=["X1C", "P1S"], filament_overrides=json.dumps([RED]), use_ams=False)
+        async with ctx.session_maker() as db:
+            await db.execute(update(PrintQueueVariant).values(filament_overrides=json.dumps([RED])))
+            await db.commit()
+        scheduler = PrintScheduler()
+        waiting = AsyncMock()
+        blocked = "It would print from a blocked spool"
+        extra = [
+            patch.object(
+                scheduler, "_creator_filament_scope", AsyncMock(return_value=SimpleNamespace(is_unrestricted=False))
+            ),
+            patch.object(scheduler, "_filament_scope_violation", AsyncMock(return_value=None)),
+            patch.object(scheduler, "_compute_ams_mapping_for_printer", AsyncMock(return_value=None)),
+            patch.object(scheduler, "_blocked_external_spools", AsyncMock(return_value=blocked)),
+        ]
+
+        with patch.dict(LOADED, {4: "FF0000FF", 5: "FF0000FF"}):
+            for idle_ones in ({2}, {2, 4}, {2, 4}):
+                await _run(
+                    ctx, scheduler, waiting=waiting, idle=idle_ones.__contains__, extra_patches=[_trays(), *extra]
+                )
+
+        told = [c.kwargs["waiting_reason"] for c in waiting.await_args_list]
+        assert told[-1] == blocked
+        # The colour itself is told before, unless a maximum wait keeps it quiet.
+        assert len(told) == (1 if on and hours == "48" else 2), told
 
     @pytest.mark.asyncio
     async def test_a_cross_model_wait_is_told_once(self, ctx):

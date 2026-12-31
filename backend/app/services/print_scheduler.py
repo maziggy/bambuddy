@@ -661,14 +661,13 @@ _REFUSED_UPLOAD_TAIL = "Bambuddy will retry automatically"
 
 
 def _asks_only_for_filament(item: PrintQueueItem, reason: str) -> bool:
-    """Whether *reason* is a filament wait without a priority state that asks for nothing else (#3888).
+    """Whether *reason* asks for no more than filament (#3888).
 
-    With Loaded Filament First and a maximum wait that is a job that starts by
-    itself: it is not told of the filament, but a printer to switch on or a
-    plate changer to refill next to it is.
+    What joins such a reason (a printer to switch on, a plate changer to
+    refill, a spool the creator may not use) is news, whether the filament
+    was told or not. A reason that asks for nothing at all counts too.
     """
-    asks = _asks_of(item, reason)
-    return bool(asks) and all(kind != _ASK and not _priority_state(text) for kind, text in asks)
+    return all(kind != _ASK for kind, _text in _asks_of(item, reason))
 
 
 def _asks_nothing_new(waiting_reason: str) -> bool:
@@ -1370,6 +1369,20 @@ def _priority_state(text: str) -> str:
     return " · priority in" if text.endswith(" · priority in") else ""
 
 
+def _still_shown(key: _NoticeKey, shown: set[_NoticeKey]) -> bool:
+    """Whether *shown* still asks for what *key* told.
+
+    A filament told as having priority is also shown by a reason that names it
+    without a priority state: the job starts by itself for as long as a printer
+    with the filament is only busy, and has priority again once that one drops
+    out (#3888).
+    """
+    scope, kind, text = key
+    if key in shown:
+        return True
+    return kind == _FILAMENT and text.endswith(_HAS_PRIORITY) and (scope, kind, text[: -len(_HAS_PRIORITY)]) in shown
+
+
 def _one_spelling(name: str) -> str:
     """*name* as one filament ask, whichever way the reason spelled its colour (#3967)."""
     return _PAREN_COLOUR_RE.sub(lambda m: f"{m[1].upper()} {m[2]}", name, count=1)
@@ -1600,14 +1613,17 @@ class _WaitNotices:
             entry = shown.get(item_id)
             if item_id in shown and entry is not None:
                 scope, asks = entry
-                held = self._keys(scope, asks) & standing
+                keys = self._keys(scope, asks)
+                held = (keys & standing) | {key for key in old if _still_shown(key, keys)}
                 if not any(kind != _ASK for kind, _text in asks):
                     held |= {key for key in old if key[0] == scope and key[1] != _ASK}
             else:
                 held = {
                     key
                     for key in old
-                    if key[0] not in seen or key in seen[key[0]] or (key[1] != _ASK and key[0] not in names_filament)
+                    if key[0] not in seen
+                    or _still_shown(key, seen[key[0]])
+                    or (key[1] != _ASK and key[0] not in names_filament)
                 }
             if held:
                 self._held[item_id] = held
@@ -4938,7 +4954,6 @@ class PrintScheduler:
                             i in passing_waits for i, (_, r) in enumerate(per_model_reasons) if _is_filament_wait(r)
                         )
                     )
-                    quiet_waits = filament_first and max_wait_hours is not None
                     filament_wait = (
                         filament_first
                         and printer_id is None
@@ -4983,14 +4998,20 @@ class PrintScheduler:
                             and (
                                 not was_waiting
                                 or self._is_busy_only(previous_reason or "")
-                                # Not told before either: what joins it now is news.
-                                or (quiet_waits and _asks_only_for_filament(item, previous_reason or ""))
+                                # What joins it now is news; an ask told already is
+                                # not told again (#3967).
+                                or _asks_only_for_filament(item, previous_reason or "")
                             )
                             and not _asks_nothing_new(waiting_reason)
                             # With a maximum wait, a filament wait is told once it gets
                             # priority, which one that starts by itself never does. What
                             # the reason asks besides it is told all the same.
-                            and not (quiet_waits and starts_by_itself and _asks_only_for_filament(item, waiting_reason))
+                            and not (
+                                filament_first
+                                and max_wait_hours is not None
+                                and starts_by_itself
+                                and _asks_only_for_filament(item, waiting_reason)
+                            )
                         ):
                             await self._tell_waiting(
                                 db,

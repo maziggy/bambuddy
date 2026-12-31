@@ -873,11 +873,13 @@ export function inventoryFillOverAms(
  *
  * The printer's own `tray_info_idx` settles it, but only for official Bambu
  * presets, where the two id forms differ by one letter (setting_id `GFSA01` ↔
- * filament_id `GFA01`). A user preset genuinely carries two unrelated ids — a
- * slot configured with `PFUSa3b8b0c664c142` reports `tray_info_idx=P8a85d5a` —
- * and a local preset (`local_68`) has no printer-side id at all, so neither can
- * be checked here and both keep the stored name. Same for a slot reporting no
- * id (generic filament with no tag), which is the case the row exists for.
+ * filament_id `GFA01`). A slot reporting any other id, a custom filament's
+ * `P…` id included, holds something else (#4186). A user preset genuinely
+ * carries two unrelated ids — a slot configured with `PFUSa3b8b0c664c142`
+ * reports `tray_info_idx=P8a85d5a` — and a local preset (`local_68`) has no
+ * printer-side id at all, so neither can be checked here and both keep the
+ * stored name. Same for a slot reporting no id (generic filament with no tag),
+ * which is the case the row exists for.
  *
  * Rows written since #3216 also record the filament id the slot was given
  * with the preset (`presetTrayInfoIdx`). That settles every kind of preset:
@@ -894,7 +896,7 @@ export function slotPresetDescribesTray(
   const tray = (trayInfoIdx || '').split('_')[0].toUpperCase();
   const recorded = (presetTrayInfoIdx || '').split('_')[0].toUpperCase();
   if (recorded && tray) return recorded === tray;
-  if (!preset.startsWith('GFS') || !tray.startsWith('GF')) return true;
+  if (!preset.startsWith('GFS') || !tray) return true;
   // The full id, suffix included, decides some presets' filament_id (#3387).
   return settingIdToFilamentId((presetId || '').toUpperCase()) === tray;
 }

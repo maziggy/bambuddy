@@ -584,6 +584,30 @@ class TestTagAutoAssign:
 
         assert _sent_idx(client) == ["SUN20011"]
 
+    async def test_the_slots_row_holds_the_id_of_the_preset_sent(
+        self, async_client: AsyncClient, db_session: AsyncSession, printer_factory
+    ):
+        """#4186: the auto-assign records the tag's filament id. The preset sent
+        after it has another one, and with the tag's id the slot card would drop
+        its name as soon as the printer reports the new id."""
+        from sqlalchemy import select
+
+        from backend.app.models.slot_preset import SlotPresetMapping
+
+        printer = await printer_factory(name="H2C")
+        await _spool(db_session)
+
+        await _ams_change(printer.id, _tray())
+
+        row = (
+            await db_session.execute(
+                select(SlotPresetMapping)
+                .where(SlotPresetMapping.printer_id == printer.id)
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one()
+        assert (row.preset_id, row.tray_info_idx) == (PRESET, "SUN20011")
+
 
 class TestUnits:
     async def test_an_unresolved_preset_sends_nothing(self, db_session: AsyncSession):

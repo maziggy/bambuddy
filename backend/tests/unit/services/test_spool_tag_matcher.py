@@ -1947,6 +1947,70 @@ async def test_auto_assign_inserts_slot_preset_when_absent(db_session, printer_f
 
 
 @pytest.mark.asyncio
+async def test_auto_assign_records_the_trays_filament_id(db_session, printer_factory):
+    """#4186: the row was saved without the tray's filament id, so the slot card
+    kept "Bambu PLA Matte" after a custom filament was set on the printer. The
+    id left by the filament before is replaced."""
+    from unittest.mock import MagicMock
+
+    from sqlalchemy import select as sa_select
+
+    from backend.app.models.slot_preset import SlotPresetMapping
+
+    printer = await printer_factory()
+    db_session.add(
+        SlotPresetMapping(
+            printer_id=printer.id,
+            ams_id=128,
+            tray_id=0,
+            preset_id="Pe0be4c2",
+            preset_name="SUNLU PETG 2.0",
+            preset_source="cloud",
+            tray_info_idx="Pe0be4c2",
+        )
+    )
+    spool = Spool(
+        material="PLA",
+        subtype="Matte",
+        brand="Bambu Lab",
+        label_weight=1000,
+        core_weight=250,
+        slicer_filament="GFA01",
+        slicer_filament_name="Bambu PLA Matte",
+    )
+    spool.k_profiles = []
+    spool.assignments = []
+    db_session.add(spool)
+    await db_session.flush()
+
+    mock_pm = MagicMock()
+    mock_pm.get_status.return_value = None
+    mock_pm.get_client.return_value = None
+
+    await auto_assign_spool(
+        printer_id=printer.id,
+        ams_id=128,
+        tray_id=0,
+        spool=spool,
+        printer_manager=mock_pm,
+        db=db_session,
+        tray_info_idx="GFA01",
+    )
+    await db_session.commit()
+
+    result = await db_session.execute(
+        sa_select(SlotPresetMapping).where(
+            SlotPresetMapping.printer_id == printer.id,
+            SlotPresetMapping.ams_id == 128,
+            SlotPresetMapping.tray_id == 0,
+        )
+    )
+    mapping = result.scalar_one()
+    assert (mapping.preset_id, mapping.preset_name) == ("GFSA01", "Bambu PLA Matte")
+    assert mapping.tray_info_idx == "GFA01"
+
+
+@pytest.mark.asyncio
 async def test_auto_assign_local_preset_uses_local_prefix(db_session, printer_factory):
     """Spools whose slicer_filament is a numeric local-preset id get saved
     with a `local_{n}` preset_id (matches the manual-assign path's shape).

@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Loader2 } from 'lucide-react';
 import { api } from '../api/client';
+import { formatNumber } from '../utils/number';
 
 // Consumption, cost and stock grouped by the internal material number
 // (#2870) — the identifier the business actually purchases and costs by,
@@ -17,7 +18,7 @@ interface MaterialNumberStatsProps {
 }
 
 function formatGrams(g: number): string {
-  if (Math.abs(g) >= 1000) return `${(g / 1000).toFixed(2)} kg`;
+  if (Math.abs(g) >= 1000) return `${formatNumber(g / 1000, 2)} kg`;
   return `${Math.round(g)} g`;
 }
 
@@ -68,7 +69,7 @@ export function MaterialNumberStats({ currency, dateFrom, dateTo }: MaterialNumb
               <td className="py-2 pr-4 text-bambu-gray text-right">{formatGrams(row.remaining_g)}</td>
               <td className="py-2 pr-4 text-bambu-gray text-right">{formatGrams(row.consumed_g)}</td>
               <td className="py-2 text-bambu-gray text-right">
-                {currency} {row.cost.toFixed(2)}
+                {currency} {formatNumber(row.cost, 2)}
               </td>
             </tr>
           ))}

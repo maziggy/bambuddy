@@ -32,6 +32,7 @@ import { ConnectionDiagnosticModal } from '../components/ConnectionDiagnostic';
 import { SystemHealthPanel } from '../components/SystemHealthPanel';
 import { formatDateTime, type TimeFormat } from '../utils/date';
 import { useUiSettings } from '../hooks/useUiSettings';
+import { formatDecimal } from '../utils/number';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -528,7 +529,7 @@ export function SystemInfoPage() {
             icon={Archive}
             label={t('system.totalFilament', 'Total Filament Used')}
             value={`${systemInfo.database.total_filament_kg} kg`}
-            subValue={`${systemInfo.database.total_filament_grams.toLocaleString()} g`}
+            subValue={`${formatDecimal(systemInfo.database.total_filament_grams, 1)} g`}
           />
         </div>
       </Section>

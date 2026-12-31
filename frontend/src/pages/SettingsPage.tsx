@@ -6,6 +6,7 @@ import { api } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
 import { formatDateOnly } from '../utils/date';
 import { getCurrencySymbol, SUPPORTED_CURRENCIES } from '../utils/currency';
+import type { NumberFormat } from '../utils/number';
 import { checkPasswordComplexity } from '../utils/password';
 import { fleetAudience, sponsorHref } from '../utils/fleetAudience';
 import { PRESET_CATEGORIES, parsePresetTriple } from '../utils/temperatureFanPresets';
@@ -79,6 +80,7 @@ import { PrinterSearchPicker } from '../components/PrinterSearchPicker';
 import { UsbCameraDevicePicker } from '../components/UsbCameraDevicePicker';
 import { ScrollableModalOverlay } from '../components/ScrollableModalOverlay';
 import { NO_AUTOFILL, NO_AUTOFILL_SECRET } from '../utils/noAutofill';
+import { formatNumber } from '../utils/number';
 
 const validTabs = ['general', 'plugs', 'sensors', 'notifications', 'queue', 'filament', 'camera', 'network', 'wled', 'apikeys', 'virtual-printer', 'spoolbuddy', 'failure-detection', 'users', 'backup'] as const;
 type TabType = typeof validTabs[number];
@@ -87,7 +89,7 @@ interface SettingsTabEntry { tab: TabType; icon: LucideIcon; label: string; extr
 // Cross-tab search registrations for cards rendered inline in this file.
 // Adding a new settings card? Register it here (or, if the card lives in its
 // own component file, call registerSettingsSearch at that file's module scope).
-registerSettingsSearch({ labelKey: 'settings.general', tab: 'general', keywords: 'language date time format printer model printers cards', anchor: 'card-general' });
+registerSettingsSearch({ labelKey: 'settings.general', tab: 'general', keywords: 'language date time number format decimal thousands separator printer model printers cards', anchor: 'card-general' });
 registerSettingsSearch({ labelKey: 'settings.appearance', tab: 'general', keywords: 'theme dark light mode colors', anchor: 'card-appearance' });
 registerSettingsSearch({ labelKey: 'settings.archiveSettings', tab: 'general', keywords: 'archive auto save thumbnails captures', anchor: 'card-archive' });
 registerSettingsSearch({ labelKey: 'settings.camera', tab: 'camera', keywords: 'camera external video stream rtsp mjpeg usb snapshot rotation chamber light led lamp', anchor: 'card-camera' });
@@ -1428,6 +1430,7 @@ export function SettingsPage() {
       baseline.per_printer_mapping_expanded !== localSettings.per_printer_mapping_expanded ||
       baseline.date_format !== localSettings.date_format ||
       baseline.time_format !== localSettings.time_format ||
+      (baseline.number_format ?? 'system') !== (localSettings.number_format ?? 'system') ||
       baseline.default_printer_id !== localSettings.default_printer_id ||
       (baseline.pipeline_max_copies ?? 50) !== (localSettings.pipeline_max_copies ?? 50) ||
       (baseline.docker_compose_dir ?? '') !== (localSettings.docker_compose_dir ?? '') ||
@@ -1581,6 +1584,7 @@ export function SettingsPage() {
         per_printer_mapping_expanded: localSettings.per_printer_mapping_expanded,
         date_format: localSettings.date_format,
         time_format: localSettings.time_format,
+        number_format: localSettings.number_format ?? 'system',
         default_printer_id: localSettings.default_printer_id,
         pipeline_max_copies: localSettings.pipeline_max_copies ?? 50,
         docker_compose_dir: localSettings.docker_compose_dir ?? '',
@@ -2102,6 +2106,29 @@ export function SettingsPage() {
                     <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-bambu-gray pointer-events-none" />
                   </div>
                 </div>
+              </div>
+              <div>
+                <label htmlFor="number_format" className="block text-sm text-bambu-gray mb-1">
+                  {t('settings.numberFormat')}
+                </label>
+                <div className="relative">
+                  <select
+                    id="number_format"
+                    value={localSettings.number_format || 'system'}
+                    onChange={(e) => updateSetting('number_format', e.target.value as NumberFormat)}
+                    className="w-full px-3 py-2 pr-10 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none appearance-none cursor-pointer"
+                  >
+                    {/* The examples are numbers, written as each option writes them */}
+                    <option value="system">{`${t('settings.systemDefault')} (${new Intl.NumberFormat(undefined, { minimumFractionDigits: 2 }).format(1234.56)})`}</option>
+                    <option value="dot">1,234.56</option>
+                    <option value="comma">1.234,56</option>
+                    <option value="space">1 234,56</option>
+                  </select>
+                  <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-bambu-gray pointer-events-none" />
+                </div>
+                <p className="text-xs text-bambu-gray mt-1">
+                  {t('settings.numberFormatDescription')}
+                </p>
               </div>
               <div>
                 <label className="block text-sm text-bambu-gray mb-1">
@@ -3011,7 +3038,7 @@ export function SettingsPage() {
                               />
                               <span className="text-bambu-gray">{category.label}</span>
                               <span className="text-white">{category.formatted}</span>
-                              <span className="text-bambu-gray">({category.percent_of_total.toFixed(1)}%)</span>
+                              <span className="text-bambu-gray">({formatNumber(category.percent_of_total, 1)}%)</span>
                             </div>
                           ))}
                       </div>
@@ -3047,7 +3074,7 @@ export function SettingsPage() {
                                 </div>
                                 <div className="flex items-center gap-2 text-bambu-gray">
                                   <span className="text-white">{item.formatted}</span>
-                                  <span>({item.percent_of_total.toFixed(1)}%)</span>
+                                  <span>({formatNumber(item.percent_of_total, 1)}%)</span>
                                 </div>
                               </div>
                             ))}
@@ -4080,7 +4107,7 @@ export function SettingsPage() {
                         {t('settings.currentPower')}
                       </div>
                       <div className="text-xl font-bold text-white">
-                        {plugEnergySummary.totalPower.toFixed(1)}
+                        {formatNumber(plugEnergySummary.totalPower, 1)}
                         <span className="text-sm font-normal text-bambu-gray ml-1">W</span>
                       </div>
                       <div className="text-xs text-bambu-gray mt-1">
@@ -4095,12 +4122,12 @@ export function SettingsPage() {
                         {t('settings.today')}
                       </div>
                       <div className="text-xl font-bold text-white">
-                        {plugEnergySummary.totalToday.toFixed(3)}
+                        {formatNumber(plugEnergySummary.totalToday, 3)}
                         <span className="text-sm font-normal text-bambu-gray ml-1">kWh</span>
                       </div>
                       {(localSettings?.energy_cost_per_kwh ?? 0) > 0 && (
                         <div className="text-xs text-bambu-gray mt-1">
-                          ~{(plugEnergySummary.totalToday * (localSettings?.energy_cost_per_kwh ?? 0)).toFixed(2)} {getCurrencySymbol(localSettings?.currency || 'USD')}
+                          ~{formatNumber((plugEnergySummary.totalToday * (localSettings?.energy_cost_per_kwh ?? 0)), 2)} {getCurrencySymbol(localSettings?.currency || 'USD')}
                         </div>
                       )}
                     </div>
@@ -4112,12 +4139,12 @@ export function SettingsPage() {
                         {t('settings.yesterday')}
                       </div>
                       <div className="text-xl font-bold text-white">
-                        {plugEnergySummary.totalYesterday.toFixed(3)}
+                        {formatNumber(plugEnergySummary.totalYesterday, 3)}
                         <span className="text-sm font-normal text-bambu-gray ml-1">kWh</span>
                       </div>
                       {(localSettings?.energy_cost_per_kwh ?? 0) > 0 && (
                         <div className="text-xs text-bambu-gray mt-1">
-                          ~{(plugEnergySummary.totalYesterday * (localSettings?.energy_cost_per_kwh ?? 0)).toFixed(2)} {getCurrencySymbol(localSettings?.currency || 'USD')}
+                          ~{formatNumber((plugEnergySummary.totalYesterday * (localSettings?.energy_cost_per_kwh ?? 0)), 2)} {getCurrencySymbol(localSettings?.currency || 'USD')}
                         </div>
                       )}
                     </div>
@@ -4129,12 +4156,12 @@ export function SettingsPage() {
                         {t('settings.total')}
                       </div>
                       <div className="text-xl font-bold text-white">
-                        {plugEnergySummary.totalLifetime.toFixed(1)}
+                        {formatNumber(plugEnergySummary.totalLifetime, 1)}
                         <span className="text-sm font-normal text-bambu-gray ml-1">kWh</span>
                       </div>
                       {(localSettings?.energy_cost_per_kwh ?? 0) > 0 && (
                         <div className="text-xs text-bambu-gray mt-1">
-                          ~{(plugEnergySummary.totalLifetime * (localSettings?.energy_cost_per_kwh ?? 0)).toFixed(2)} {getCurrencySymbol(localSettings?.currency || 'USD')}
+                          ~{formatNumber((plugEnergySummary.totalLifetime * (localSettings?.energy_cost_per_kwh ?? 0)), 2)} {getCurrencySymbol(localSettings?.currency || 'USD')}
                         </div>
                       )}
                     </div>

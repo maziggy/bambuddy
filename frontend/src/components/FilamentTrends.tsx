@@ -17,6 +17,7 @@ import { MetricToggle, type Metric } from './MetricToggle';
 import { parseUTCDate } from '../utils/date';
 import { formatWeight } from '../utils/weight';
 import { splitFilamentTypes } from '../utils/filamentTypes';
+import { formatNumber } from '../utils/number';
 
 interface FilamentTrendsProps {
   archives: ArchiveSlim[];
@@ -269,7 +270,7 @@ export function FilamentTrends({ archives, currency = '$', dateFrom, dateTo }: F
         <div className="bg-bambu-dark rounded-lg p-4">
           <div className="flex items-center justify-between gap-2">
             <p className="text-sm text-bambu-gray leading-none">{t('stats.periodCost')}</p>
-            <p className="text-2xl font-bold text-white leading-none">{currency}{totalCost.toFixed(2)}</p>
+            <p className="text-2xl font-bold text-white leading-none">{currency}{formatNumber(totalCost, 2)}</p>
           </div>
           <p className="text-xs text-bambu-gray">{totalPrints} {t('common.prints')}</p>
         </div>
@@ -278,12 +279,12 @@ export function FilamentTrends({ archives, currency = '$', dateFrom, dateTo }: F
             <p className="text-sm text-bambu-gray leading-none">{t('stats.avgPerPrint')}</p>
             <p className="text-2xl font-bold text-white leading-none">
               {totalPrints > 0
-                ? (totalFilament / totalPrints).toFixed(0)
+                ? formatNumber(totalFilament / totalPrints, 0)
                 : 0}g
             </p>
           </div>
           <p className="text-xs text-bambu-gray">
-            {t('stats.costAvg', { cost: `${currency}${totalPrints > 0 ? (totalCost / totalPrints).toFixed(2) : '0.00'}` })}
+            {t('stats.costAvg', { cost: `${currency}${totalPrints > 0 ? formatNumber(totalCost / totalPrints, 2) : formatNumber(0, 2)}` })}
           </p>
         </div>
       </div>
@@ -319,7 +320,7 @@ export function FilamentTrends({ archives, currency = '$', dateFrom, dateTo }: F
                   borderRadius: '8px',
                 }}
                 labelStyle={{ color: '#fff' }}
-                formatter={(value) => [`${Number(value ?? 0).toFixed(0)}g`, t('stats.filamentTooltip')]}
+                formatter={(value) => [`${formatNumber(Number(value ?? 0), 0)}g`, t('stats.filamentTooltip')]}
               />
               <Area
                 type="monotone"
@@ -344,7 +345,7 @@ export function FilamentTrends({ archives, currency = '$', dateFrom, dateTo }: F
           <div className="flex items-center justify-between mb-4">
             <h4 className="text-sm font-medium text-bambu-gray">{t('stats.energyOverTime')}</h4>
             <span className="text-xs text-bambu-gray">
-              {totalEnergy.toFixed(3)} kWh · {currency}{totalEnergyCost.toFixed(2)}
+              {formatNumber(totalEnergy, 3)} kWh · {currency}{formatNumber(totalEnergyCost, 2)}
             </span>
           </div>
           <ResponsiveContainer width="100%" height={250}>
@@ -374,7 +375,7 @@ export function FilamentTrends({ archives, currency = '$', dateFrom, dateTo }: F
                   borderRadius: '8px',
                 }}
                 labelStyle={{ color: '#fff' }}
-                formatter={(value) => [`${Number(value ?? 0).toFixed(3)} kWh`, t('stats.energyUsed')]}
+                formatter={(value) => [`${formatNumber(Number(value ?? 0), 3)} kWh`, t('stats.energyUsed')]}
               />
               <Area
                 type="monotone"
@@ -432,7 +433,7 @@ export function FilamentTrends({ archives, currency = '$', dateFrom, dateTo }: F
               <div className="flex-1 space-y-2 overflow-hidden">
                 {activeFilamentTypeData.map((entry, index) => {
                   const total = activeFilamentTypeData.reduce((sum, e) => sum + e.value, 0);
-                  const percent = total > 0 ? ((entry.value / total) * 100).toFixed(0) : 0;
+                  const percent = total > 0 ? formatNumber((entry.value / total) * 100, 0) : 0;
                   return (
                     <div key={entry.name} className="flex items-center gap-2 text-sm">
                       <div
@@ -539,7 +540,7 @@ export function FilamentTrends({ archives, currency = '$', dateFrom, dateTo }: F
                 </div>
                 <div className="grid grid-cols-2 gap-x-3 gap-y-1 mt-2">
                   {colorData.slice(0, 8).map((entry) => {
-                    const percent = colorTotal > 0 ? ((entry.value / colorTotal) * 100).toFixed(0) : 0;
+                    const percent = colorTotal > 0 ? formatNumber((entry.value / colorTotal) * 100, 0) : 0;
                     return (
                       <div key={entry.hex} className="flex items-center gap-1.5 text-xs min-w-0">
                         <div className="w-2.5 h-2.5 rounded-full flex-shrink-0 border border-black/20"

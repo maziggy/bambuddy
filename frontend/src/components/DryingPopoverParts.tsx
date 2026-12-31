@@ -11,6 +11,7 @@ import type { DryingPlan } from '../api/client';
 import { FilamentSlotCircle } from './FilamentSlotCircle';
 import { formatDateOnly, formatDurationFromHours, parseUTCDate } from '../utils/date';
 import { formatDryingDetails, formatDryingMinutes, isDriedRecently } from '../utils/dryingPlan';
+import { formatDecimal } from '../utils/number';
 
 /** One slot of the dryer as the popover draws it. */
 export interface DryerTile {
@@ -314,7 +315,7 @@ export function DryingPlanSummary({
         heldBack && (heldBackGroup.length > 1
           ? t('printers.drying.wantsTempSlots', { slots: slotNumbers(heldBackGroup.map((tray) => tray.slot)), temp: heldBack.temp })
           : t('printers.drying.wantsTemp', { spool: spoolName(heldBack.slot, tiles, t), temp: heldBack.temp })),
-        timeDiffers && t('printers.drying.timeBy', { count: plan.longest_slots.length, hours: Number(plan.hours.toFixed(1)), slots: slotNumbers(plan.longest_slots) }),
+        timeDiffers && t('printers.drying.timeBy', { count: plan.longest_slots.length, hours: formatDecimal(plan.hours, 1), slots: slotNumbers(plan.longest_slots) }),
       ].filter(Boolean).join(' · ')
     : '';
   if (over.length === 0 && !consequence && !showPullOut && notDryable.length === 0 && noSettings.length === 0) return null;

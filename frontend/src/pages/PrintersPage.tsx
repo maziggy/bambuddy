@@ -10707,7 +10707,7 @@ function PowerDropdownItem({
         }`}
       >
         <Power className="w-3 h-3" />
-        {isPowering ? '...' : t('common.on')}
+        {isPowering ? '...' : t('smartPlugs.on')}
       </button>
     </div>
   );

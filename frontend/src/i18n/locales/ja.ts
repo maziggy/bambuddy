@@ -3449,6 +3449,8 @@ export default {
     externalCamerasDescription: '内蔵プリンターカメラの代わりに外部カメラを設定。MJPEGストリーム、RTSP、HTTPスナップショット、USBカメラ（V4L2）をサポート。有効にすると、ライブビューと完了写真に外部カメラが使用されます。',
     cameraPlaceholderUsb: 'デバイスパス (/dev/video0)',
     usbCameraDevice: 'USBデバイス',
+    usbCameraResolution: '解像度',
+    usbCameraAuto: '自動',
     usbCameraSelect: 'デバイスを選択',
     usbCameraSearching: 'デバイスを検索中…',
     usbCameraNotFound: '{{device}}（見つかりません）',

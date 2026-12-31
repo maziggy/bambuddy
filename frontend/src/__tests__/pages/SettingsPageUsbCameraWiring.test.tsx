@@ -10,7 +10,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { render } from '../utils';
 import { server } from '../mocks/server';
-import { setAuthToken } from '../../api/client';
+import { setAuthToken, type UsbCamera } from '../../api/client';
 import { SettingsPage } from '../../pages/SettingsPage';
 
 const PRINTER = {
@@ -38,7 +38,7 @@ const WEBCAM = { device: '/dev/video0', name: 'HD Pro Webcam C920', capabilities
 const SECOND = { device: '/dev/video2', name: 'USB Camera', capabilities: ['capture'] };
 
 let listCalls: number;
-let cameras: typeof WEBCAM[];
+let cameras: UsbCamera[];
 let patches: Record<string, unknown>[];
 
 function setup(printer: Record<string, unknown> = PRINTER) {
@@ -91,6 +91,44 @@ describe('USB camera device picker', () => {
     await screen.findByRole('option', { name: 'USB Camera (/dev/video2)' });
     await userEvent.setup().selectOptions(select, '/dev/video2');
 
+    await waitFor(() => expect(patches).toContainEqual({ external_camera_url: '/dev/video2' }), { timeout: 3000 });
+  });
+
+  it('tests and saves a selected MJPEG size, and restores the bare path on Auto', async () => {
+    cameras = [{ ...WEBCAM, mjpeg_sizes: ['1280x720', '1920x1080'] }];
+    setup();
+    let tested: unknown;
+    server.use(http.post('/api/v1/printers/7/camera/external/test', async ({ request }) => {
+      tested = await request.json();
+      return HttpResponse.json({ success: true, resolution: '1920x1080' });
+    }));
+    await openCamera();
+
+    const user = userEvent.setup();
+    const resolution = await screen.findByLabelText('Resolution: Bench');
+    expect(resolution).toHaveValue('');
+    await user.selectOptions(resolution, '1920x1080');
+    await user.click(screen.getAllByRole('button', { name: 'Test' }).find(button => !button.hasAttribute('disabled'))!);
+    const url = '/dev/video0?mjpeg=1920x1080';
+    await waitFor(() => expect(tested).toEqual({ url, camera_type: 'usb' }));
+    await waitFor(() => expect(patches).toContainEqual({ external_camera_url: url }), { timeout: 3000 });
+
+    await user.selectOptions(resolution, 'Auto');
+    await waitFor(() => expect(patches).toContainEqual({ external_camera_url: '/dev/video0' }), { timeout: 3000 });
+  });
+
+  it('preserves a saved mode when probing fails and clears it when switching devices', async () => {
+    setup({ ...PRINTER, external_camera_url: '/dev/video0?mjpeg=1280x720' });
+    await openCamera();
+
+    const select = await picker();
+    await screen.findByRole('option', { name: 'USB Camera (/dev/video2)' });
+    expect(select).toHaveValue('/dev/video0');
+    expect(screen.getByLabelText('Resolution: Bench')).toHaveValue('1280x720');
+    expect(patches).toEqual([]);
+
+    await userEvent.setup().selectOptions(select, '/dev/video2');
+    expect(screen.queryByLabelText('Resolution: Bench')).not.toBeInTheDocument();
     await waitFor(() => expect(patches).toContainEqual({ external_camera_url: '/dev/video2' }), { timeout: 3000 });
   });
 

@@ -3453,6 +3453,8 @@ export default {
     externalCamerasDescription: 'Yerleşik yazıcı kamerasını değiştirmek için harici kameraları yapılandırın. MJPEG akışlarını, RTSP, HTTP anlık görüntüleri ve USB kameralarını (V4L2) destekler. Etkinleştirildiğinde, harici kamera canlı görüntüleme ve bitiş fotoğrafları için kullanılır.',
     cameraPlaceholderUsb: 'Cihaz yolu (/dev/video0)',
     usbCameraDevice: 'USB cihazı',
+    usbCameraResolution: 'Çözünürlük',
+    usbCameraAuto: 'Otomatik',
     usbCameraSelect: 'Bir cihaz seçin',
     usbCameraSearching: 'Cihazlar aranıyor…',
     usbCameraNotFound: '{{device}} (bulunamadı)',

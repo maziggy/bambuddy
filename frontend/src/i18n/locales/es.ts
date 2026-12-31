@@ -3452,6 +3452,8 @@ export default {
     externalCamerasDescription: 'Configure cámaras externas para sustituir la cámara integrada de la impresora. Admite transmisiones MJPEG, RTSP, capturas HTTP y cámaras USB (V4L2). Cuando está activada, la cámara externa se usa para la vista en directo y las fotos de finalización.',
     cameraPlaceholderUsb: 'Ruta del dispositivo (/dev/video0)',
     usbCameraDevice: 'Dispositivo USB',
+    usbCameraResolution: 'Resolución',
+    usbCameraAuto: 'Automática',
     usbCameraSelect: 'Selecciona un dispositivo',
     usbCameraSearching: 'Buscando dispositivos…',
     usbCameraNotFound: '{{device}} (no encontrado)',

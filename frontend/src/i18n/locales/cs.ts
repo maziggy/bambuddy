@@ -3478,6 +3478,8 @@ export default {
     externalCamerasDescription: 'Nastavte externí kamery, které nahradí vestavěnou kameru tiskárny. Podporuje streamy MJPEG, RTSP, snímky přes HTTP a USB kamery (V4L2). Je-li zapnuto, externí kamera se používá pro živý náhled a závěrečné fotografie.',
     cameraPlaceholderUsb: 'Cesta k zařízení (/dev/video0)',
     usbCameraDevice: 'Zařízení USB',
+    usbCameraResolution: 'Rozlišení',
+    usbCameraAuto: 'Automaticky',
     usbCameraSelect: 'Vyberte zařízení',
     usbCameraSearching: 'Hledám zařízení…',
     usbCameraNotFound: '{{device}} (nenalezeno)',

@@ -340,11 +340,11 @@ async def list_usb_cameras(
     Only works on Linux systems with V4L2 support.
 
     Returns:
-        List of dicts with {device: str, name: str, capabilities: list, formats?: list}
+        List of dicts with {device: str, name: str, capabilities: list, formats?: list, mjpeg_sizes?: list}
     """
     from backend.app.services import external_camera
 
-    # v4l2-ctl runs twice per device, with a 5 s timeout each.
+    # Device discovery runs blocking v4l2-ctl and FFmpeg probes.
     cameras = await asyncio.to_thread(external_camera.list_usb_cameras)
     return {"cameras": cameras}
 

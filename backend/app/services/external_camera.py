@@ -15,6 +15,7 @@ import logging
 import re
 import shutil
 import socket
+import subprocess
 import time
 import zlib
 from collections.abc import AsyncGenerator, Callable
@@ -175,19 +176,49 @@ def _sanitize_camera_url(url: str, allowed_schemes: tuple[str, ...] = ("http", "
 # The device names a USB camera can stream from: _safe_usb_device_path
 # accepts /dev/video0 to /dev/video99, written without a leading zero.
 _USB_DEVICE_NAME = re.compile(r"^video([0-9]|[1-9][0-9])$")
+_USB_SIZE = re.compile(r"[1-9][0-9]{0,3}x[1-9][0-9]{0,3}")
+
+
+def _usb_mjpeg_sizes(ffmpeg: str, device: str) -> list[str]:
+    """FFmpeg lists V4L2 formats on stderr and exits nonzero even on success."""
+    try:
+        result = subprocess.run(
+            [ffmpeg, "-nostdin", "-hide_banner", "-f", "v4l2", "-list_formats", "all", "-i", device],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=3,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        logger.debug("Could not list formats for %s: %s", device, exc)
+        return []
+
+    sizes = []
+    for line in result.stderr.splitlines():
+        # Raw and compressed modes can advertise different sizes. Only offer
+        # discrete MJPEG sizes, never the endpoints of a stepwise range.
+        if re.search(r"Compressed:\s*mjpeg\s*:", line):
+            modes = line.rsplit(":", 1)[-1]
+            if "-" in modes:
+                continue
+            for size in modes.split():
+                if _USB_SIZE.fullmatch(size) and size not in sizes:
+                    sizes.append(size)
+    return sizes
 
 
 def list_usb_cameras(dev_dir: Path = Path("/dev")) -> list[dict]:
     """List available USB cameras (V4L2 devices on Linux).
 
-    Blocking: runs v4l2-ctl for each device, so call it from a thread.
+    Blocking: probes devices with v4l2-ctl and FFmpeg. Call from a thread.
 
     Returns:
-        List of dicts with {device: str, name: str, capabilities: list}
+        List of dicts with {device: str, name: str, capabilities: list, mjpeg_sizes?: list}
     """
     cameras = []
+    ffmpeg = get_ffmpeg_path()
     video_devices = sorted(
-        (device for device in dev_dir.glob("video*") if _USB_DEVICE_NAME.match(device.name)),
+        (device for device in dev_dir.glob("video*") if _USB_DEVICE_NAME.fullmatch(device.name)),
         key=lambda device: int(device.name.removeprefix("video")),
     )
 
@@ -198,8 +229,6 @@ def list_usb_cameras(dev_dir: Path = Path("/dev")) -> list[dict]:
         # Try to get device info via v4l2-ctl
         v4l2_ctl = shutil.which("v4l2-ctl")
         if v4l2_ctl:
-            import subprocess
-
             try:
                 result = subprocess.run(
                     [v4l2_ctl, "-d", device_path, "--info"],
@@ -230,6 +259,12 @@ def list_usb_cameras(dev_dir: Path = Path("/dev")) -> list[dict]:
 
             except (subprocess.TimeoutExpired, Exception) as e:
                 logger.debug("v4l2-ctl failed for %s: %s", device_path, e)
+
+        # The container ships FFmpeg but may not have v4l2-ctl. A reported
+        # MJPEG mode also identifies a capture node on an odd device number.
+        if ffmpeg and (sizes := _usb_mjpeg_sizes(ffmpeg, device_path)):
+            info["mjpeg_sizes"] = sizes
+            info["capabilities"] = ["capture"]
 
         # Only include devices that look like video capture devices
         # Skip metadata devices (typically odd numbered like video1, video3)
@@ -470,7 +505,7 @@ def _safe_usb_device_path(device: str) -> str | None:
     Returns None if the device does not exist, so a caller cannot hand ffmpeg a
     path to something that is not a device node.
     """
-    device_match = re.match(r"^/dev/video(\d{1,2})$", device)
+    device_match = re.fullmatch(r"/dev/video([0-9]{1,2})", device)
     if not device_match:
         logger.error("Invalid USB device path format: %s", device)
         return None
@@ -489,6 +524,25 @@ def _safe_usb_device_path(device: str) -> str | None:
     return str(safe_device_path)  # lgtm[py/path-injection]
 
 
+def _usb_input_args(url: str) -> list[str] | None:
+    """Parse /dev/videoN[?mjpeg=WIDTHxHEIGHT] for both live and still capture.
+
+    The mode is part of the stored camera URL so a change gets a new
+    broadcaster key. Only the validated device path reaches FFmpeg's -i.
+    """
+    path, separator, query = url.partition("?")
+    device = _safe_usb_device_path(path)
+    if not device:
+        return None
+    if not separator:
+        return ["-i", device]
+    key, _, size = query.partition("=")
+    if key != "mjpeg" or not _USB_SIZE.fullmatch(size):
+        logger.error("Invalid USB camera mode for %s", device)
+        return None
+    return ["-input_format", "mjpeg", "-video_size", size, "-i", device]
+
+
 async def _capture_usb_frame(device: str, timeout: int) -> bytes | None:
     """Capture frame from USB camera using ffmpeg."""
     ffmpeg = get_ffmpeg_path()
@@ -496,20 +550,16 @@ async def _capture_usb_frame(device: str, timeout: int) -> bytes | None:
         logger.error("ffmpeg not found - required for USB camera capture")
         return None
 
-    safe_device = _safe_usb_device_path(device)
-    if not safe_device:
+    input_args = _usb_input_args(device)
+    if not input_args:
         return None
-
-    # Use the safe path for ffmpeg - this is a hardcoded /dev/videoN path
-    device = safe_device  # lgtm[py/path-injection]
 
     # Use ffmpeg to grab a single frame from USB camera
     cmd = [
         ffmpeg,
         "-f",
         "v4l2",
-        "-i",
-        device,
+        *input_args,
         "-frames:v",
         "1",
         "-f",
@@ -1431,13 +1481,9 @@ async def _stream_usb(
         logger.error("ffmpeg not found - required for USB camera streaming")
         return
 
-    # Same validation as the one-shot path: a prefix check accepted
-    # /dev/video/../../<anything that exists>, which -f v4l2 would then refuse
-    # rather than the check refusing it.
-    safe_device = _safe_usb_device_path(device)
-    if not safe_device:
+    input_args = _usb_input_args(device)
+    if not input_args:
         return
-    device = safe_device
 
     # ffmpeg command to stream from USB camera (v4l2)
     cmd = [
@@ -1446,8 +1492,7 @@ async def _stream_usb(
         "v4l2",
         "-framerate",
         str(fps),
-        "-i",
-        device,
+        *input_args,
         "-f",
         "mjpeg",
         "-q:v",

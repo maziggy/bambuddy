@@ -5,7 +5,7 @@ import { api } from '../api/client';
 
 interface UsbCameraDevicePickerProps {
   printerName: string;
-  /** The saved device path, '' when none is set. */
+  /** The saved device path with optional ?mjpeg=WIDTHxHEIGHT, '' when none is set. */
   value: string;
   onSelect: (device: string) => void;
   onEnterManually: () => void;
@@ -21,30 +21,33 @@ export function UsbCameraDevicePicker({ printerName, value, onSelect, onEnterMan
     staleTime: 0,
   });
   const cameras = data?.cameras ?? [];
+  const [device, size = ''] = value.split('?mjpeg=');
+  const camera = cameras.find((candidate) => candidate.device === device);
+  const sizes = camera?.mjpeg_sizes ?? [];
   // A saved camera that is unplugged stays selected rather than being cleared.
-  const missing = value !== '' && !isLoading && !cameras.some((camera) => camera.device === value);
+  const missing = device !== '' && !isLoading && !camera;
 
   return (
     <div className="space-y-1">
       <div className="flex items-center gap-2">
         <select
           aria-label={`${t('settings.usbCameraDevice')}: ${printerName}`}
-          value={value}
+          value={device}
           onChange={(e) => onSelect(e.target.value)}
           disabled={isLoading}
           className="flex-1 min-w-0 px-2 py-1.5 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded text-white text-sm focus:border-bambu-green focus:outline-none"
         >
           {isLoading ? (
-            <option value={value}>{t('settings.usbCameraSearching')}</option>
+            <option value={device}>{t('settings.usbCameraSearching')}</option>
           ) : (
             <>
-              {value === '' && <option value="" disabled>{t('settings.usbCameraSelect')}</option>}
+              {device === '' && <option value="" disabled>{t('settings.usbCameraSelect')}</option>}
               {cameras.map((camera) => (
                 <option key={camera.device} value={camera.device}>
                   {camera.name} ({camera.device})
                 </option>
               ))}
-              {missing && <option value={value}>{t('settings.usbCameraNotFound', { device: value })}</option>}
+              {missing && <option value={device}>{t('settings.usbCameraNotFound', { device })}</option>}
             </>
           )}
         </select>
@@ -59,6 +62,23 @@ export function UsbCameraDevicePicker({ printerName, value, onSelect, onEnterMan
           <RefreshCw className={`w-4 h-4 ${isFetching ? 'animate-spin' : ''}`} />
         </button>
       </div>
+      {(sizes.length > 0 || size) && (
+        <label className="flex items-center gap-2 text-xs text-bambu-gray">
+          {t('settings.usbCameraResolution')}
+          <select
+            aria-label={`${t('settings.usbCameraResolution')}: ${printerName}`}
+            value={size}
+            onChange={(e) => onSelect(e.target.value ? `${device}?mjpeg=${e.target.value}` : device)}
+            className="flex-1 min-w-0 px-2 py-1.5 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded text-white text-sm focus:border-bambu-green focus:outline-none"
+          >
+            <option value="">{t('settings.usbCameraAuto')}</option>
+            {sizes.map((mode) => (
+              <option key={mode} value={mode}>{mode.replace('x', ' × ')} (MJPEG)</option>
+            ))}
+            {size && !sizes.includes(size) && <option value={size}>{size} (MJPEG)</option>}
+          </select>
+        </label>
+      )}
       {isError && <p className="text-xs text-red-400">{t('settings.usbCameraListFailed')}</p>}
       {data && cameras.length === 0 && (
         <p className="text-xs text-bambu-gray">

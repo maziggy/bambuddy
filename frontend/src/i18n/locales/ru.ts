@@ -3323,6 +3323,8 @@ export default {
     externalCamerasDescription: "Настройка внешних камер вместо встроенной камеры принтера. Поддерживаются потоки MJPEG, RTSP, HTTP-снимки и USB-камеры V4L2. Внешняя камера используется для просмотра в реальном времени и снимков после завершения печати.",
     cameraPlaceholderUsb: "Путь к устройству (/dev/video0)",
     usbCameraDevice: "USB-устройство",
+    usbCameraResolution: 'Разрешение',
+    usbCameraAuto: 'Авто',
     usbCameraSelect: "Выберите устройство",
     usbCameraSearching: "Поиск устройств…",
     usbCameraNotFound: "{{device}} (не найдено)",

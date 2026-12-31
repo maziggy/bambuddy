@@ -3446,6 +3446,8 @@ export default {
     externalCamerasDescription: '設定外部攝影機以替換內建印表機攝影機。支援MJPEG流、RTSP、HTTP快照和USB攝影機（V4L2）。啟用後，外部攝影機將用於即時檢視和完成照片。',
     cameraPlaceholderUsb: '裝置路徑 (/dev/video0)',
     usbCameraDevice: 'USB 裝置',
+    usbCameraResolution: '解析度',
+    usbCameraAuto: '自動',
     usbCameraSelect: '選擇裝置',
     usbCameraSearching: '正在尋找裝置…',
     usbCameraNotFound: '{{device}}（找不到）',

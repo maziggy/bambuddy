@@ -1750,6 +1750,7 @@ export function SettingsPage() {
   const handleCameraUrlChange = (printerId: number, url: string) => {
     // Update local state immediately for responsive UI
     setLocalCameraUrls(prev => ({ ...prev, [printerId]: url }));
+    setExtCameraTestResults(prev => ({ ...prev, [printerId]: null }));
 
     // Clear existing timeout for this printer
     if (cameraUrlSaveTimeoutRef.current[printerId]) {

@@ -3313,6 +3313,8 @@ export default {
     externalCamerasDescription: '내장 프린터 카메라를 교체할 외부 카메라를 설정하세요. MJPEG 스트림, RTSP, HTTP 스냅샷, USB 카메라(V4L2)를 지원합니다.',
     cameraPlaceholderUsb: '장치 경로 (/dev/video0)',
     usbCameraDevice: 'USB 장치',
+    usbCameraResolution: '해상도',
+    usbCameraAuto: '자동',
     usbCameraSelect: '장치 선택',
     usbCameraSearching: '장치 검색 중…',
     usbCameraNotFound: '{{device}} (찾을 수 없음)',

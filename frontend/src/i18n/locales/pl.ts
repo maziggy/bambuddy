@@ -3478,6 +3478,8 @@ export default {
     externalCamerasDescription: 'Skonfiguruj kamery zewnętrzne zastępujące wbudowaną kamerę drukarki. Obsługiwane są strumienie MJPEG, RTSP, zrzuty HTTP i kamery USB (V4L2). Po włączeniu kamera zewnętrzna jest używana do podglądu na żywo i zdjęć końcowych.',
     cameraPlaceholderUsb: 'Ścieżka urządzenia (/dev/video0)',
     usbCameraDevice: 'Urządzenie USB',
+    usbCameraResolution: 'Rozdzielczość',
+    usbCameraAuto: 'Automatyczna',
     usbCameraSelect: 'Wybierz urządzenie',
     usbCameraSearching: 'Wyszukiwanie urządzeń…',
     usbCameraNotFound: '{{device}} (nie znaleziono)',

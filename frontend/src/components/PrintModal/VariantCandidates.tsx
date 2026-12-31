@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { api } from '../../api/client';
 import type { PrintQueueItem } from '../../api/client';
 import { FilamentSwatch } from '../FilamentSwatch';
-import { plannedQueueFilaments, plateLabelOf } from '../../utils/queuePlannedFilaments';
+import { plannedColorName, plannedQueueFilaments, plateLabelOf } from '../../utils/queuePlannedFilaments';
 import { useFilamentNameByIdx } from './useFilamentLabels';
 
 /** One sliced file of the list: an alternative of a cross-model job (#671), or one of the separate jobs (#3462). */
@@ -222,11 +222,11 @@ export function VariantCandidates({
                 <span
                   data-testid="variant-filaments"
                   className="flex items-center gap-1 shrink-0"
-                  title={queuedFilaments.map((f) => [f.type, f.colorName].filter(Boolean).join(' · ')).join('\n')}
+                  title={queuedFilaments.map((f) => [f.type, plannedColorName(f, t('queueTodo.or'))].filter(Boolean).join(' · ')).join('\n')}
                   role="img"
                   aria-label={t('printModal.variants.filamentsFor', {
                     filename: candidate.filename,
-                    filaments: queuedFilaments.map((f) => [f.type, f.colorName].filter(Boolean).join(' ')).join(', '),
+                    filaments: queuedFilaments.map((f) => [f.type, plannedColorName(f, t('queueTodo.or'))].filter(Boolean).join(' ')).join(', '),
                   })}
                 >
                   {queuedFilaments.map((f) => (

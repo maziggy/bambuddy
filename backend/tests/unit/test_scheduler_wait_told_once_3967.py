@@ -407,6 +407,19 @@ class TestStagedAndLoadedInBetween:
         assert stock.await_count == 2
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("bought", ["#8B5A2B", "#0000FF"])
+    async def test_any_approved_colour_bought_ends_it(self, ctx, bought):
+        """Brown or blue will do (#3721), and neither was left."""
+        scheduler, waiting, stock = await self._start(ctx)
+        either = [{**FORCED[0], "alt_colors": [{"color": "#0000FF", "color_name": "Blue"}]}]
+        await self._staged(ctx, {"printer_id": 1}, either)
+        await self._pass(ctx, scheduler, waiting, stock)
+        await self._pass(ctx, scheduler, waiting, stock, grams={bought: 500.0})
+        await self._staged(ctx, {"printer_id": 1}, either, position=2)
+        await self._pass(ctx, scheduler, waiting, stock)
+        assert stock.await_count == 2
+
+    @pytest.mark.asyncio
     async def test_buying_one_of_two_filaments_ends_only_its_stock(self, ctx):
         """The job lacks brown and blue. Blue is bought: the brown stays told."""
         scheduler, waiting, stock = await self._start(ctx)

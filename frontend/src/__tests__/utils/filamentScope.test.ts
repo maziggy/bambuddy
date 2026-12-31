@@ -136,4 +136,27 @@ describe('judgedFilaments', () => {
   it('leaves a forced colour naming no id to the tray matcher', () => {
     expect(judgedFilaments(reqs, [{ slot_id: 1, type: 'PETG', force_color_match: true }])).toEqual([reqs[1]]);
   });
+  describe('with approved colours (#3721)', () => {
+    const blocked = (ids: (string | undefined)[], force_color_match = true) => {
+      const [tray_info_idx, ...others] = ids;
+      const alt_colors = others.map((id, i) => ({ color: `#00000${i}`, tray_info_idx: id }));
+      const override = { slot_id: 1, type: 'PETG', color: '#FFFFFF', tray_info_idx, force_color_match, alt_colors };
+      return blockedFilamentNames(judgedFilaments([reqs[0]], [override]), [
+        { group: 'friends', mode: 'block', rules: ['GFG02', 'GFG03'].map((value) => ({ match: 'filament_id' as const, value })) },
+      ]);
+    };
+    it('one allowed colour is enough', () => {
+      expect(blocked(['GFG03', 'GFG00'])).toEqual([]);
+    });
+    it('names every colour when none is allowed', () => {
+      expect(blocked(['GFG03', 'GFG02'])).toEqual(['PETG (GFG03)', 'PETG (GFG02)']);
+    });
+    it('does not judge the slot when one colour names no id', () => {
+      expect(blocked(['GFG03', undefined])).toEqual([]);
+      expect(blocked([undefined, 'GFG03'])).toEqual([]);
+    });
+    it('ignores the list without a forced colour', () => {
+      expect(blocked(['GFG03', 'GFG02'], false)).toEqual([]);
+    });
+  });
 });

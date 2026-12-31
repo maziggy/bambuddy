@@ -240,7 +240,7 @@ describe('filterCompatibleQueueItems — a colour no eye tells apart (#3763)', (
 
   it('still needs the variant and the type', () => {
     expect(
-      filterCompatibleQueueItems([makeItem('GFL96')], types, new Set(['PLA:55b688']), new Set(['PLA:55b688:GFA00'])),
+      filterCompatibleQueueItems([makeItem('GFA06')], types, new Set(['PLA:55b688']), new Set(['PLA:55b688:GFA00'])),
     ).toHaveLength(0);
     expect(filterCompatibleQueueItems([makeItem()], types, new Set(['PETG:55b687']))).toHaveLength(0);
   });
@@ -292,5 +292,51 @@ describe('filterCompatibleQueueItems — a job with alternatives (#3815)', () =>
 
   it('uses the row when the printer model is not given', () => {
     expect(filterCompatibleQueueItems([job], new Set(['PLA']))).toEqual([job]);
+  });
+});
+
+describe('filterCompatibleQueueItems — approved colours (#3721)', () => {
+  // White PLA Matte, or grey of any variant.
+  const job = (over: Record<string, unknown> = {}): PrintQueueItem =>
+    ({
+      id: 1,
+      filament_overrides: [
+        {
+          slot_id: 1,
+          type: 'PLA',
+          color: '#FFFFFF',
+          tray_info_idx: 'GFA01',
+          force_color_match: true,
+          alt_colors: [{ color: '#8E9089', color_name: 'Grey' }, { color: '#0000FF', tray_info_idx: 'GFA06' }],
+          ...over,
+        },
+      ],
+    }) as unknown as PrintQueueItem;
+  const fits = (item: PrintQueueItem, ...trays: string[]) =>
+    filterCompatibleQueueItems(
+      [item],
+      new Set(['PLA', 'PETG']),
+      new Set(trays.map((key) => key.split(':').slice(0, 2).join(':'))),
+      new Set(trays),
+    ).length === 1;
+
+  it('accepts a printer with only the second colour loaded', () => {
+    expect(fits(job(), 'PLA:8e9089:GFA00')).toBe(true);
+  });
+  it('rejects a colour off the list, and an approved colour of another type', () => {
+    expect(fits(job(), 'PLA:000000:GFA01')).toBe(false);
+    expect(fits(job(), 'PETG:8e9089:')).toBe(false);
+  });
+  it('judges each colour with its own variant', () => {
+    expect(fits(job(), 'PLA:0000ff:GFA01')).toBe(false);
+    expect(fits(job(), 'PLA:0000ff:GFA06')).toBe(true);
+    expect(fits(job(), 'PLA:ffffff:GFA00')).toBe(false);
+  });
+  it('ignores the list without a forced colour', () => {
+    expect(fits(job({ force_color_match: false }), 'PLA:8e9089:')).toBe(false);
+  });
+  it('reads a generic preset as no variant, as the scheduler does (#4036)', () => {
+    expect(fits(job({ tray_info_idx: 'GFL99', alt_colors: undefined }), 'PLA:ffffff:GFA00')).toBe(true);
+    expect(fits(job(), 'PLA:ffffff:GFL99')).toBe(true);
   });
 });

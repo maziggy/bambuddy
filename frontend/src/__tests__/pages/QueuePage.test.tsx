@@ -775,6 +775,16 @@ describe('QueuePage', () => {
         expect(within(row).queryByTestId('queue-variant-filaments')).toBeNull();
       });
 
+      it('names every approved colour, with a swatch each (#3721)', async () => {
+        const forced = { ...red, force_color_match: true, alt_colors: [{ color: '#8E9089', color_name: 'Grey' }] };
+        serve(item(forced));
+        render(<QueuePage />);
+        const row = await rowOf();
+
+        const label = await within(row).findByText('PLA · Red or Grey');
+        expect(within(label.parentElement as HTMLElement).getAllByTestId('filament-swatch')).toHaveLength(2);
+      });
+
       it('shows each model its own colour when the versions differ', async () => {
         // Held after the P1S was offered it: the row keeps that version's file and plate.
         const queued = { ...item({ slot_id: 1, type: 'PETG', color: '#0000FF', color_name: 'Blue' }), library_file_id: 31, plate_id: 1, library_file_name: 'cube-p1s.3mf' };

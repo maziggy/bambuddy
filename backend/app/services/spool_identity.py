@@ -6,11 +6,13 @@ tray the same spool would produce when assigned.
 """
 
 import re
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from backend.app.models.spool import Spool
 from backend.app.services.slicer_filament_resolver import realign_builtin_filament_id
-from backend.app.utils.color_utils import forced_colors_match
+from backend.app.utils.approved_colors import accepted_colors
+from backend.app.utils.color_utils import color6_key, forced_colors_match
 from backend.app.utils.filament_ids import GENERIC_FILAMENT_IDS, normalize_slicer_filament
 from backend.app.utils.filament_types import (
     canonical_filament_type,
@@ -99,6 +101,37 @@ def forced_variants_match(a_idx: str | None, b_idx: str | None) -> bool:
     """True unless both sides name a variant and the variants differ (#2650, #4036)."""
     a, b = forced_variant(a_idx), forced_variant(b_idx)
     return not (a and b and a != b)
+
+
+def forced_trays(entry: Mapping, trays: Iterable[Mapping]) -> list[Mapping]:
+    """The ``trays`` a forced slot accepts, the one to take first in front.
+
+    A tray fits when its type matches and one of the accepted colours does,
+    each judged with its own variant (#3721). The order of the colours is the
+    order of preference. Within one colour, the tray naming the variant comes
+    first, then the very same hex before one no eye tells apart, then the order
+    of ``trays``.
+    """
+    want_type = canonical_filament_type(entry.get("type"))
+    trays = [t for t in trays if canonical_filament_type(t.get("type")) == want_type]
+    ranked: list[Mapping] = []
+    for want in accepted_colors(entry):
+        color, idx = want["color"], want["tray_info_idx"]
+        fits = [
+            t
+            for t in trays
+            if forced_colors_match(t.get("color"), color)
+            and forced_variants_match(idx, t.get("tray_info_idx"))
+            and not any(t is r for r in ranked)
+        ]
+        ranked += sorted(
+            fits,
+            key=lambda t: (
+                not (idx and t.get("tray_info_idx") == idx),
+                color6_key(t.get("color")) != color6_key(color),
+            ),
+        )
+    return ranked
 
 
 def identity_matches(

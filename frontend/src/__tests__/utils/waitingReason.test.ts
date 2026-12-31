@@ -159,6 +159,19 @@ describe('formatWaitingReason (#3587)', () => {
     );
   });
 
+  // The colours a forced slot accepts are joined with " or " (#3721).
+  it('keeps several approved colours of one filament together', () => {
+    expect(formatWaitingReason('Waiting for filament: PLA White or Grey, PETG Black · has priority', t)).toBe(
+      'queue.waiting.filament(PLA White or Grey, PETG Black) · queue.waiting.hasPriority',
+    );
+    expect(
+      formatWaitingReason('H2S: Waiting for filament: P1 (needs PLA (White or Grey)); H2C: Busy: P3', t),
+    ).toBe('H2S: queue.waiting.filament(P1 (needs PLA (White or Grey))); H2C: Busy: P3');
+    expect(formatWaitingReason('No matching material/color. Waiting on PLA (White or Grey), PETG (Black)', t)).toBe(
+      'queue.waiting.noMatch(PLA (White or Grey), PETG (Black))',
+    );
+  });
+
   it('leaves busy-only and plain strings untouched', () => {
     expect(formatWaitingReason('Busy: P1 | Busy: P2', t)).toBe('Busy: P1 | Busy: P2');
     expect(formatWaitingReason('Waiting for matching printer', t)).toBe('Waiting for matching printer');
@@ -203,6 +216,8 @@ describe('isShortFilamentWaitingReason', () => {
     expect(isShortFilamentWaitingReason('Waiting for filament: PLA #FFFFFF')).toBe(false);
     expect(isShortFilamentWaitingReason('Waiting for filament: P1S left (needs PLA (Red))')).toBe(false);
     expect(isShortFilamentWaitingReason('No matching material/color. Waiting on PLA (Red)')).toBe(false);
+    expect(isShortFilamentWaitingReason('Waiting for filament: PLA White or Grey', { pinned: true })).toBe(false);
+    expect(isShortFilamentWaitingReason('Waiting for filament: P1S left (needs PLA (White or Grey))')).toBe(false);
   });
 
   it('does not read busy-only or empty reasons', () => {

@@ -3,7 +3,7 @@ import { isSlicedLibraryFile } from '../../utils/libraryFiles';
 import { AlertCircle, AlertTriangle, Eraser, Layers, Loader2, Pencil, Printer, Spool, ThumbsUp, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { CostCenterSummary, PrintQueueItemCreate, PrintQueueItemUpdate, SlotMaterial, UiSettings } from '../../api/client';
+import type { ApprovedColor, CostCenterSummary, PrintQueueItemCreate, PrintQueueItemUpdate, QueueFilamentOverride, SlotMaterial, UiSettings } from '../../api/client';
 import { api, ApiError } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
 import { Card, CardContent } from '../Card';
@@ -20,6 +20,7 @@ import {
 import { useMultiPrinterFilamentMapping, type PerPrinterConfig } from '../../hooks/useMultiPrinterFilamentMapping';
 import { useFilamentPolicies } from '../../hooks/useFilamentPolicies';
 import { blockedFilamentNames, judgedFilaments } from '../../utils/filamentScope';
+import { acceptedColors, fitsAccepted } from '../../utils/approvedColors';
 import { getColorName } from '../../utils/colors';
 import { productLineOf, useFilamentNameByIdx } from './useFilamentLabels';
 import { isGcodeCompatible, isPrinterCurrentlyDispatchable } from '../../utils/printer';
@@ -69,6 +70,25 @@ function isSameFilament(a: { type: string; color: string }, b: { type: string; c
 }
 
 /**
+ * The variant id a slot's override is sent with. An inventory pick carries its own.
+ * The dialog keeps any other override as type + colour only, so an entry that comes
+ * back unchanged gets the variant id the item already carried re-attached. A
+ * virtual printer writes force-colour entries with the 3MF's tray_info_idx to
+ * tell Basic, Matte and Silk PLA apart (#2650); saving the item — which a
+ * specific-printer edit now does for the overrides too (#3133) — must not
+ * quietly drop that pin. A changed entry is a swap and has no idx to keep.
+ */
+function sentVariant(
+  override: FilamentOverrideEntry | undefined,
+  stored: QueueFilamentOverride | undefined,
+  filament: { type: string; color: string },
+): string | undefined {
+  if (override?.tray_info_idx) return override.tray_info_idx;
+  if (override?.fromInventory) return undefined;
+  return stored?.tray_info_idx && isSameFilament(stored, filament) ? stored.tray_info_idx : undefined;
+}
+
+/**
  * The filament list as the tray matcher should see it: each overridden slot
  * asks for the override's type and colour, not the 3MF's (#3133). Mirrors the
  * scheduler's `_apply_filament_overrides` for a manual override — the 3MF's
@@ -76,22 +96,30 @@ function isSameFilament(a: { type: string; color: string }, b: { type: string; c
  * falls back to type + colour. An entry naming the slot's own filament is no
  * swap — a virtual printer's force-colour entries are exactly that — so the
  * slot keeps its idx and with it the PLA-variant pin (#2650). Slots with no
- * override pass through unchanged.
+ * override pass through unchanged. When a slot has further approved colours, the
+ * forced slots also carry the colours they accept, as sent with the job (#3721).
  */
 function withFilamentOverrides(
   reqs: FilamentReqsData | undefined,
   overrides: Record<number, FilamentOverrideEntry>,
+  sent: QueueFilamentOverride[],
 ): FilamentReqsData | undefined {
   const isSwap = (f: FilamentReqsData['filaments'][number]) => {
     const override = overrides[f.slot_id];
     return !!override && !isSameFilament(override, f);
   };
-  if (!reqs?.filaments || !reqs.filaments.some(isSwap)) return reqs;
+  const forced = new Map(sent.filter((o) => o.force_color_match).map((o) => [o.slot_id, acceptedColors(o)]));
+  const hasChoice = [...forced.values()].some((colors) => colors.length > 1);
+  if (!reqs?.filaments || !(hasChoice || reqs.filaments.some(isSwap))) return reqs;
   return {
     ...reqs,
-    filaments: reqs.filaments.map((f) =>
-      isSwap(f) ? { ...f, type: overrides[f.slot_id].type, color: overrides[f.slot_id].color, tray_info_idx: '' } : f,
-    ),
+    filaments: reqs.filaments.map((f) => {
+      const filament = isSwap(f)
+        ? { ...f, type: overrides[f.slot_id].type, color: overrides[f.slot_id].color, tray_info_idx: '' }
+        : f;
+      const accepted = hasChoice ? forced.get(f.slot_id) : undefined;
+      return accepted ? { ...filament, accepted } : filament;
+    }),
   };
 }
 
@@ -414,6 +442,13 @@ export function PrintModal({
     return {};
   });
 
+  // Further colours a forced slot accepts, in order of preference (#3721). Kept apart
+  // from the overrides: a slot forced on its sliced colour has no entry there.
+  const [approvedColors, setApprovedColors] = useState<Record<number, ApprovedColor[]>>(() => {
+    const stored = mode === 'edit-queue-item' ? queueItem?.filament_overrides ?? [] : [];
+    return Object.fromEntries(stored.flatMap((o) => (o.alt_colors?.length ? [[o.slot_id, o.alt_colors]] : [])));
+  });
+
   // Slots whose force-colour tick was set by an inventory pick, not by the user (#3590).
   const autoForcedSlots = useRef<Set<number>>(new Set());
   const handleForceColorMatchChange = (slotId: number, value: boolean, auto?: boolean) => {
@@ -421,6 +456,11 @@ export function PrintModal({
     if (auto) autoForcedSlots.current.add(slotId);
     else autoForcedSlots.current.delete(slotId);
     setForceColorMatch((prev) => ({ ...prev, [slotId]: value }));
+  };
+  const handleApprovedColorsChange = (slotId: number, colors: ApprovedColor[]) => {
+    // The list needs the tick, so the tick is the user's own from here on.
+    autoForcedSlots.current.delete(slotId);
+    setApprovedColors((prev) => ({ ...prev, [slotId]: colors }));
   };
   // Reset / switch to a loaded row: untick again, unless the user touched the box since.
   const releaseAutoForceColor = (slotId: number) => {
@@ -805,14 +845,40 @@ export function PrintModal({
   // Combine filament requirements from either source
   const effectiveFilamentReqs = isLibraryFile ? libraryFilamentReqs : archiveFilamentReqs;
 
+  // The overrides as the job is sent with them, for the checks before that: a
+  // changed slot, and a ticked "Force color match" wherever the box is saved,
+  // with the variant id `buildFilamentOverridesArray` sends.
+  const storedOverrideBySlot = useMemo(
+    () => new Map((mode === 'edit-queue-item' ? queueItem?.filament_overrides ?? [] : []).map((o) => [o.slot_id, o])),
+    [mode, queueItem],
+  );
+  const ticksSaved = assignmentMode === 'model' || selectedPrinters.length === 1;
+  const sentOverrides = useCallback(
+    (reqs: FilamentReqsData | undefined): QueueFilamentOverride[] =>
+      (reqs?.filaments ?? []).flatMap((req) => {
+        const swap = filamentOverrides[req.slot_id];
+        const forced = forceColorMatch[req.slot_id] ?? false;
+        if (!swap && !(forced && ticksSaved)) return [];
+        const filament = { type: swap?.type ?? req.type, color: swap?.color ?? req.color };
+        return [{
+          slot_id: req.slot_id,
+          ...filament,
+          tray_info_idx: sentVariant(swap, storedOverrideBySlot.get(req.slot_id), filament),
+          force_color_match: forced,
+          alt_colors: approvedColors[req.slot_id],
+        }];
+      }),
+    [storedOverrideBySlot, ticksSaved, filamentOverrides, forceColorMatch, approvedColors],
+  );
+
   // What the tray matching works from. An override chosen in model mode stays
   // in force when the job is moved to a specific printer (#3133), so that
   // printer's trays are matched against the requested filament rather than the
   // one the 3MF was sliced with. The override panel keeps the original list —
   // it shows "sliced brown, print Bone White".
   const mappingFilamentReqs = useMemo(
-    () => withFilamentOverrides(effectiveFilamentReqs, filamentOverrides),
-    [effectiveFilamentReqs, filamentOverrides],
+    () => withFilamentOverrides(effectiveFilamentReqs, filamentOverrides, sentOverrides(effectiveFilamentReqs)),
+    [effectiveFilamentReqs, filamentOverrides, sentOverrides],
   );
 
   // Fetch available filaments for model-based assignment (for filament override UI)
@@ -1061,10 +1127,10 @@ export function PrintModal({
   const mappingPerPlateReqs = useMemo(() => {
     const byPlate = new Map<number, FilamentReqsData>();
     for (const [plateId, reqs] of perPlateReqs) {
-      byPlate.set(plateId, withFilamentOverrides(reqs, filamentOverrides) ?? reqs);
+      byPlate.set(plateId, withFilamentOverrides(reqs, filamentOverrides, sentOverrides(reqs)) ?? reqs);
     }
     return byPlate;
-  }, [perPlateReqs, filamentOverrides]);
+  }, [perPlateReqs, filamentOverrides, sentOverrides]);
 
   // Manual slot overrides are per plate: slot 3 of plate 1 and slot 3 of plate 2
   // are different prints and may want different trays.
@@ -1244,6 +1310,9 @@ export function PrintModal({
     if (modelChanged && !plateChanged && prevTargetModel === null) return;
     if (mode !== 'edit-queue-item' || prevTargetModel !== null) {
       setFilamentOverrides({});
+      // Picked from the old model's filaments, so they go with it (#3721). They stay
+      // on a plate change, like the ticks: a plate reads only the slots it prints.
+      if (modelChanged) setApprovedColors({});
       // A tick the user set stays: slot ids are global to the file and the tick
       // does not depend on the model, so clearing it silently queued the job
       // without it (#3733). A tick an inventory pick set goes with that pick.
@@ -1665,22 +1734,14 @@ export function PrintModal({
     // Convert filament overrides from Record to array format for API.
     // Include all slots that either have a user override or have force_color_match enabled
     // (which is the default for model-based assignment).
-    // The dialog keeps an override as type + colour only, so an entry that comes
-    // back unchanged gets the variant id the item already carried re-attached. A
-    // virtual printer writes force-colour entries with the 3MF's tray_info_idx to
-    // tell Basic, Matte and Silk PLA apart (#2650); saving the item — which a
-    // specific-printer edit now does for the overrides too (#3133) — must not
-    // quietly drop that pin. A changed entry is a swap and has no idx to keep.
-    const storedOverrideBySlot = new Map(
-      (mode === 'edit-queue-item' ? queueItem?.filament_overrides ?? [] : []).map((o) => [o.slot_id, o]),
-    );
-    const storedVariantFor = (slotId: number, type: string, color: string) => {
-      const stored = storedOverrideBySlot.get(slotId);
-      return stored?.tray_info_idx && isSameFilament(stored, { type, color }) ? { tray_info_idx: stored.tray_info_idx } : {};
+    // `alt_colors` of an entry, left out for a slot with one colour (#3721).
+    const withApprovedColors = (entry: QueueFilamentOverride): QueueFilamentOverride => {
+      const others = acceptedColors({ ...entry, alt_colors: approvedColors[entry.slot_id] }).slice(1);
+      return others.length > 0 ? { ...entry, alt_colors: others } : entry;
     };
 
     const buildFilamentOverridesArray = (reqs: FilamentReqsData | undefined) => {
-      const entries: Array<{ slot_id: number; type: string; color: string; color_name: string; tray_info_idx?: string; force_color_match: boolean }> = [];
+      const entries: QueueFilamentOverride[] = [];
 
       // Process all slots from filament requirements (to capture force_color_match defaults)
       if (reqs?.filaments) {
@@ -1692,32 +1753,24 @@ export function PrintModal({
 
           // Include slot if user changed the filament OR force_color_match is enabled
           if (userOverride || isForceColor) {
-            // An inventory pick carries its own variant; otherwise a stored matching one is kept.
-            const variant = userOverride?.tray_info_idx
-              ? { tray_info_idx: userOverride.tray_info_idx }
-              : userOverride?.fromInventory
-                ? {}
-                : storedVariantFor(req.slot_id, effectiveType, effectiveColor);
+            const variant = sentVariant(userOverride, storedOverrideBySlot.get(req.slot_id), { type: effectiveType, color: effectiveColor });
             // A slot left as sliced keeps its own preset; a swapped one only a stored matching one.
-            const preset = variant.tray_info_idx ?? (userOverride ? undefined : req.tray_info_idx);
+            const preset = variant ?? (userOverride ? undefined : req.tray_info_idx);
             // An inventory pick is saved under the entry's own colour name, a stored
             // override under the one it came with; otherwise the hex is named (#3590).
             const colorName = userOverride?.colorName || getColorName(effectiveColor, productLineOf(preset, effectiveType, filamentNameByIdx));
-            entries.push({ slot_id: req.slot_id, type: effectiveType, color: effectiveColor, color_name: colorName, ...variant, force_color_match: isForceColor });
+            entries.push(withApprovedColors({ slot_id: req.slot_id, type: effectiveType, color: effectiveColor, color_name: colorName, ...(variant ? { tray_info_idx: variant } : {}), force_color_match: isForceColor }));
           }
         }
       } else {
         // Fallback: no filament requirements data — only include explicit user overrides
-        for (const [slotId, { type, color, tray_info_idx, fromInventory, colorName: ownName }] of Object.entries(filamentOverrides)) {
+        for (const [slotId, override] of Object.entries(filamentOverrides)) {
+          const { type, color, colorName: ownName } = override;
           const id = parseInt(slotId, 10);
           const isForceColor = forceColorMatch[id] ?? false;
-          const variant = tray_info_idx
-            ? { tray_info_idx }
-            : fromInventory
-              ? {}
-              : storedVariantFor(id, type, color);
-          const colorName = ownName || getColorName(color, productLineOf(variant.tray_info_idx, type, filamentNameByIdx));
-          entries.push({ slot_id: id, type, color, color_name: colorName, ...variant, force_color_match: isForceColor });
+          const variant = sentVariant(override, storedOverrideBySlot.get(id), override);
+          const colorName = ownName || getColorName(color, productLineOf(variant, type, filamentNameByIdx));
+          entries.push(withApprovedColors({ slot_id: id, type, color, color_name: colorName, ...(variant ? { tray_info_idx: variant } : {}), force_color_match: isForceColor }));
         }
       }
 
@@ -1792,7 +1845,15 @@ export function PrintModal({
           // says nothing about the filament wanted: asking for the sliced one
           // would hold the job against the user's own pick. Saved unforced,
           // as before #3445.
-          if (!filament) return changed ? [{ ...o, force_color_match: false }] : [];
+          if (!filament) return changed ? [{ ...o, force_color_match: false, alt_colors: undefined }] : [];
+          // One of the approved colours: the mapping names the tray, the list stays (#3721).
+          if (
+            o.alt_colors &&
+            filamentTypesCompatible(filament.type, o.type) &&
+            fitsAccepted(acceptedColors(o), filament.color, filament.trayInfoIdx)
+          ) {
+            return [o];
+          }
           return [{
             slot_id: o.slot_id,
             type: filament.type,
@@ -2455,31 +2516,11 @@ export function PrintModal({
   // The server refuses the job (403) on the file's filaments with the job's
   // overrides applied (`judgedFilaments`, as the scheduler applies them), so
   // this reads the plate's requirements, or each selected plate's, with the
-  // overrides the job will be sent with: a changed slot, and a ticked "Force
-  // color match" wherever the box is saved, carrying the preset id a stored
-  // entry kept (see `buildFilamentOverridesArray`). The mapping panels are
+  // overrides the job will be sent with (`sentOverrides`). The mapping panels are
   // handed these same lists for their banner, so a disabled Print always has
   // its reason on screen. Separate jobs skip it, as the spool check does: these
   // are the first file's filaments only, and the server judges each job by its
   // own file.
-  const sentOverrides = useCallback(
-    (reqs: FilamentReqsData | undefined) => {
-      const stored = new Map(
-        (mode === 'edit-queue-item' ? queueItem?.filament_overrides ?? [] : []).map((o) => [o.slot_id, o]),
-      );
-      const ticksSaved = assignmentMode === 'model' || selectedPrinters.length === 1;
-      return (reqs?.filaments ?? []).flatMap((req) => {
-        const swap = filamentOverrides[req.slot_id];
-        const forced = forceColorMatch[req.slot_id] ?? false;
-        if (!swap && !(forced && ticksSaved)) return [];
-        const filament = { type: swap?.type ?? req.type, color: swap?.color ?? req.color };
-        const kept = stored.get(req.slot_id);
-        const variant = kept?.tray_info_idx && isSameFilament(kept, filament) ? kept.tray_info_idx : undefined;
-        return [{ slot_id: req.slot_id, type: filament.type, tray_info_idx: variant, force_color_match: forced }];
-      });
-    },
-    [mode, queueItem, assignmentMode, selectedPrinters.length, filamentOverrides, forceColorMatch],
-  );
   const blockedFilamentsSinglePlate = useMemo(
     () =>
       blockedFilamentNames(
@@ -2958,6 +2999,8 @@ export function PrintModal({
                 forceColorMatch={forceColorMatch}
                 onForceColorMatchChange={handleForceColorMatchChange}
                 onAutoForceColorRelease={releaseAutoForceColor}
+                approvedColors={approvedColors}
+                onApprovedColorsChange={handleApprovedColorsChange}
               />
             )}
 
@@ -2992,6 +3035,8 @@ export function PrintModal({
                   forceColorMatch={forceColorMatch}
                   onForceColorMatchChange={handleForceColorMatchChange}
                   onAutoForceColorRelease={releaseAutoForceColor}
+                  approvedColors={approvedColors}
+                  onApprovedColorsChange={handleApprovedColorsChange}
                 />
               );
             })}
@@ -3109,6 +3154,7 @@ export function PrintModal({
                 defaultCostPerKg={defaultCostPerKg}
                 forceColorMatch={forceColorMatch}
                 onForceColorMatchChange={handleForceColorMatchChange}
+                onApprovedColorsChange={handleApprovedColorsChange}
                 keptForcedSlots={keptForcedSlots}
                 archiveAmsMapping={archiveSlicerAmsMapping}
                 nozzleRackChoice={nozzleRackChoice}
@@ -3144,6 +3190,7 @@ export function PrintModal({
                   defaultCostPerKg={defaultCostPerKg}
                   forceColorMatch={forceColorMatch}
                   onForceColorMatchChange={handleForceColorMatchChange}
+                  onApprovedColorsChange={handleApprovedColorsChange}
                   archiveAmsMapping={archiveSlicerAmsMapping}
                   nozzleRackChoice={nozzleRackChoiceByPlate[plateId] ?? {}}
                   onNozzleRackChoiceChange={(choice) =>

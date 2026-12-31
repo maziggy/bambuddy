@@ -16,6 +16,7 @@ import {
 import { api, type PrinterStatus } from '../../api/client';
 import { getColorName } from '../../utils/colors';
 import { isGcodeCompatible } from '../../utils/printer';
+import { fitsAccepted, hasColorChoice, joinColorNames } from '../../utils/approvedColors';
 import {
   normalizeColorForCompare,
   colorsAreSimilar,
@@ -23,8 +24,8 @@ import {
   filterFilamentsByNozzle,
 } from '../../utils/amsHelpers';
 import type { PrinterSelectorProps, AssignmentMode } from './types';
-import type { PrinterMappingResult, PerPrinterConfig } from '../../hooks/useMultiPrinterFilamentMapping';
-import type { FilamentRequirement, LoadedFilament } from '../../hooks/useFilamentMapping';
+import { takesAnyNozzle, type PrinterMappingResult, type PerPrinterConfig } from '../../hooks/useMultiPrinterFilamentMapping';
+import { slotTypeLoaded, type FilamentRequirement, type LoadedFilament } from '../../hooks/useFilamentMapping';
 
 interface PrinterSelectorWithMappingProps extends PrinterSelectorProps {
   /** Per-printer mapping results (only used when multiple printers selected) */
@@ -134,15 +135,26 @@ function InlineMappingEditor({
     let status: 'match' | 'type_only' | 'mismatch' = 'mismatch';
     if (loaded) {
       const typeMatch = filamentTypesCompatible(loaded.type, req.type);
-      const colorMatch =
-        normalizeColorForCompare(loaded.color) === normalizeColorForCompare(req.color) ||
-        colorsAreSimilar(loaded.color, req.color);
+      const colorMatch = hasColorChoice(req)
+        ? fitsAccepted(req.accepted, loaded.color, loaded.trayInfoIdx)
+        : normalizeColorForCompare(loaded.color) === normalizeColorForCompare(req.color) ||
+          colorsAreSimilar(loaded.color, req.color);
 
       if (typeMatch && colorMatch) {
         status = 'match';
       } else if (typeMatch) {
         status = 'type_only';
       }
+    } else if (
+      hasColorChoice(req) &&
+      slotTypeLoaded(
+        req,
+        printerResult.loadedFilaments,
+        takesAnyNozzle(printerResult.loadedFilaments, printerResult.status?.fila_switch?.installed === true),
+      )
+    ) {
+      // None of the approved colours is loaded, but the type is (#3721).
+      status = 'type_only';
     }
 
     return { req, loaded, status, isManual };
@@ -170,7 +182,15 @@ function InlineMappingEditor({
           key={idx}
           className="grid items-center gap-2 text-xs grid-cols-[16px_minmax(0,1fr)_16px] sm:grid-cols-[16px_minmax(70px,1fr)_auto_2fr_16px]"
         >
-          <span title={t('printModal.requiredTooltip', { name: req.type, color: getColorName(req.color) })}>
+          <span
+            title={t('printModal.requiredTooltip', {
+              name: req.type,
+              color: joinColorNames(
+                [getColorName(req.color), ...(req.accepted ?? []).slice(1).map((c) => c.color_name || getColorName(c.color))],
+                t('queueTodo.or'),
+              ),
+            })}
+          >
             <Circle className="w-3 h-3" fill={req.color} stroke={req.color} />
           </span>
           {/* Only the name truncates; the gram usage is pinned (shrink-0) so

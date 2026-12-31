@@ -162,3 +162,35 @@ describe('PrinterQueueWidget', () => {
     });
   });
 });
+
+describe('PrinterQueueWidget — approved colours (#3721)', () => {
+  it('shows the job on a printer with only its second colour loaded, not on one with neither', async () => {
+    server.use(
+      http.get('/api/v1/queue/', () =>
+        HttpResponse.json([
+          {
+            ...mockQueueItems[0],
+            printer_id: null,
+            target_model: 'X1C',
+            filament_overrides: [
+              { slot_id: 1, type: 'PLA', color: '#FFFFFF', force_color_match: true, alt_colors: [{ color: '#8E9089' }] },
+            ],
+          },
+        ]),
+      ),
+    );
+    const widget = (color: string) => (
+      <PrinterQueueWidget
+        printerId={1}
+        printerModel="X1C"
+        loadedFilamentTypes={new Set(['PLA'])}
+        loadedFilaments={new Set([`PLA:${color}`])}
+        loadedVariants={new Set([`PLA:${color}:GFA00`])}
+      />
+    );
+    const { rerender } = render(widget('8e9089'));
+    expect(await screen.findByText('First Print')).toBeInTheDocument();
+    rerender(widget('000000'));
+    await waitFor(() => expect(screen.queryByText('First Print')).not.toBeInTheDocument());
+  });
+});

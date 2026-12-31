@@ -13,6 +13,7 @@ import { PlateClearedIcon } from './icons/PlateClearedIcon';
 import { QUEUE_TODO_KEY } from '../hooks/useQueueTodo';
 import { useStartQueueItem } from '../hooks/useStartQueueItem';
 import { formatAssignmentSlotLabel } from '../utils/amsHelpers';
+import { joinColorNames } from '../utils/approvedColors';
 import { formatRackHotend } from '../utils/rackHotend';
 
 const KIND_ICON: Record<QueueTodoKind, React.ComponentType<{ className?: string }>> = {
@@ -290,22 +291,28 @@ function EntryRow({ group, entry, onNavigate, onOpenQueue, onStart, startPending
         )}
         {entry.kind === 'load_filament' && (
           <ul className="flex flex-wrap gap-x-3 gap-y-1">
-            {entry.filaments.map((f, i) => (
+            {entry.filaments.map((f, i) => {
+              // Any one of the approved colours will do (#3721); a short spool is one of them already.
+              const colors = f.short ? [f] : [f, ...(f.alt_colors ?? [])];
+              return (
               <li key={i} className="flex items-center gap-1.5 text-xs text-bambu-gray-light">
-                {f.color && (
+                {colors.map((c, n) => c.color && (
                   <span
+                    key={n}
                     data-testid="todo-swatch"
                     role="img"
-                    title={f.color_name || f.color}
-                    aria-label={f.color_name || f.color}
+                    title={c.color_name || c.color}
+                    aria-label={c.color_name || c.color}
                     className="inline-block flex-shrink-0 w-3.5 h-3.5 rounded-full border border-white/30"
-                    style={{ backgroundColor: f.color }}
+                    style={{ backgroundColor: c.color }}
                   />
-                )}
+                ))}
                 {f.short ? (
                   <span data-testid="todo-short" className="min-w-0 break-words">{shortText(t, f, group.printer_model)}</span>
                 ) : (
-                  <span>{[f.type, f.color_name].filter(Boolean).join(' ')}</span>
+                  <span>
+                    {[f.type, joinColorNames(colors.map((c) => c.color_name), t('queueTodo.or'))].filter(Boolean).join(' ')}
+                  </span>
                 )}
                 {(f.nozzle === 0 || f.nozzle === 1) && (
                   <span data-testid="todo-nozzle">
@@ -327,7 +334,8 @@ function EntryRow({ group, entry, onNavigate, onOpenQueue, onStart, startPending
                   <span className="text-red-400">({t('queueTodo.noStock')})</span>
                 )}
               </li>
-            ))}
+              );
+            })}
           </ul>
         )}
         <div className="text-xs text-bambu-gray truncate max-w-full" title={jobs.map((j) => j.name).join(', ')}>

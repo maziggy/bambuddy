@@ -510,3 +510,97 @@ describe('PrintModal "Show inventory colours" setting (#3590)', () => {
     expect(inventoryRequests).toBeGreaterThan(0);
   });
 });
+
+describe('PrintModal approved colours (#3721)', () => {
+  const RED = { type: 'PLA', color: '#FF0000', tray_info_idx: 'GFA00', tray_sub_brands: 'PLA Basic', extruder_id: null };
+  const GREY = { ...RED, color: '#8E9089' };
+  const STORED = {
+    slot_id: 1,
+    type: 'PLA',
+    color: '#FF0000',
+    color_name: 'Red',
+    force_color_match: true,
+    alt_colors: [{ color: '#8E9089', color_name: 'Grey', tray_info_idx: '' }, { color: '#0000FF', color_name: 'Blue', tray_info_idx: 'GFA05' }],
+  };
+  beforeEach(() => mockBackend({ loaded: [RED, GREY] }));
+
+  const pick = async (name: RegExp, value: string) => {
+    fireEvent.click(await screen.findByRole('combobox', { name }));
+    const option = await waitFor(() => {
+      const el = within(screen.getByRole('listbox')).getAllByRole('option').find((o) => o.getAttribute('data-value') === value);
+      if (!el) throw new Error('row missing');
+      return el;
+    });
+    fireEvent.click(option);
+  };
+  const saved = async (user: ReturnType<typeof userEvent.setup>) => {
+    await submit(user);
+    await waitFor(() => expect(patched).toHaveLength(1));
+    return patched[0].filament_overrides;
+  };
+  const forceBox = () => screen.findByRole('checkbox', { name: /force color match/i });
+
+  it('saves the colours added to a forced slot, in order', async () => {
+    const user = userEvent.setup();
+    renderEdit();
+    await user.click(await forceBox());
+    await pick(/add another color/i, 'PLA|#8E9089');
+    await pick(/add another color/i, 'PLA|#0000FF|GFA05');
+    expect(await saved(user)).toEqual([
+      {
+        slot_id: 1,
+        type: 'PLA',
+        color: '#FF0000',
+        color_name: expect.any(String),
+        force_color_match: true,
+        alt_colors: [
+          { color: '#8E9089', color_name: expect.any(String) },
+          { color: '#0000FF', color_name: 'Blue', tray_info_idx: 'GFA05' },
+        ],
+      },
+    ]);
+  });
+
+  it('keeps the list of a job saved unchanged', async () => {
+    const user = userEvent.setup();
+    renderEdit([STORED]);
+    await waitFor(() => expect(screen.getAllByTestId('approved-color').map((c) => c.textContent)).toEqual(['Grey', 'Blue']));
+    expect(await saved(user)).toEqual([STORED]);
+  });
+
+  it('sends a forced slot without further colours as before', async () => {
+    const user = userEvent.setup();
+    renderEdit();
+    await user.click(await forceBox());
+    const [override] = (await saved(user)) ?? [];
+    expect(Object.keys(override).sort()).toEqual(['color', 'color_name', 'force_color_match', 'slot_id', 'type']);
+  });
+
+  it('does not send the list once the box is unticked, and has it back when ticked again', async () => {
+    const user = userEvent.setup();
+    renderEdit([STORED]);
+    const box = await forceBox();
+    await user.click(box);
+    expect(screen.queryByTestId('approved-colors')).not.toBeInTheDocument();
+    await user.click(box);
+    expect(screen.getAllByTestId('approved-color')).toHaveLength(2);
+    await user.click(box);
+    const [override] = (await saved(user)) ?? [];
+    expect(override).toMatchObject({ slot_id: 1, force_color_match: false });
+    expect(override).not.toHaveProperty('alt_colors');
+  });
+
+  it("makes an automatic tick the user's own when a colour is added", async () => {
+    const user = userEvent.setup();
+    renderEdit();
+    // The inventory pick ticks the box; going back to a loaded row would untick it again.
+    await pick(/filament override for/i, 'PLA|#0000FF|GFA05');
+    expect(await forceBox()).toBeChecked();
+    await pick(/add another color/i, 'PLA|#8E9089');
+    await pick(/filament override for/i, 'PLA|#FF0000');
+    expect(await forceBox()).toBeChecked();
+    expect(await saved(user)).toEqual([
+      expect.objectContaining({ color: '#FF0000', force_color_match: true, alt_colors: [expect.objectContaining({ color: '#8E9089' })] }),
+    ]);
+  });
+});

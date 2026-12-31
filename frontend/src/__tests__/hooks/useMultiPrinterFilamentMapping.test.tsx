@@ -297,6 +297,63 @@ describe('useMultiPrinterFilamentMapping — H3C rack hotends (#3883)', () => {
   });
 });
 
+describe('useMultiPrinterFilamentMapping — approved colours (#3721)', () => {
+  const tray = (id: number, color: string) => ({ id, tray_type: 'PLA', tray_color: `${color}FF`, tray_info_idx: '' });
+  const load = (...colors: string[]) => {
+    statusByPrinter[13] = { ams: [{ id: 0, tray: colors.map((c, id) => tray(id, c)) }] } as unknown as PrinterStatus;
+  };
+  const slot = (slot_id: number, ...colors: string[]) => ({
+    slot_id, type: 'PLA', color: colors[0], accepted: colors.map((color) => ({ color })),
+  });
+  const map = (filaments: unknown[], configs = {}) =>
+    renderHook(() =>
+      useMultiPrinterFilamentMapping([13], [{ id: 13, name: 'P1' }] as never, { filaments } as never, {}, configs, vi.fn(), false),
+    ).result.current;
+
+  afterEach(() => {
+    delete statusByPrinter[13];
+  });
+
+  it('takes the second colour when only that one is loaded', () => {
+    load('000000', '8E9089');
+    const result = map([slot(1, '#FFFFFF', '#8E9089')]);
+    expect(result.getFinalMapping(13)).toEqual([1]);
+    expect(result.printerResults[0].matchStatus).toBe('full');
+  });
+
+  it('takes no tray of another colour, and still knows the type is there', () => {
+    load('F0F0F0', '000000');
+    const result = map([slot(1, '#FFFFFF', '#8E9089')]);
+    expect(result.getFinalMapping(13)).toEqual([-1]);
+    expect(result.printerResults[0].matchStatus).toBe('partial');
+  });
+
+  it('counts the type as missing when it is only on the other nozzle', () => {
+    const status = (extra = {}) =>
+      ({ ams: [{ id: 0, tray: [tray(0, 'FFFFFF')] }], ams_extruder_map: { '0': 1 }, ...extra }) as unknown as PrinterStatus;
+    const verdict = () => map([{ ...slot(1, '#0000FF', '#8E9089'), nozzle_id: 0 }]).printerResults[0].matchStatus;
+    statusByPrinter[13] = status();
+    expect(verdict()).toBe('missing');
+    // A switch reaches both nozzles: only the colour is missing.
+    statusByPrinter[13] = status({ fila_switch: { installed: true } });
+    expect(verdict()).toBe('partial');
+  });
+
+  it('serves the slot without a choice', () => {
+    load('FFFFFF', '8E9089');
+    expect(map([slot(1, '#FFFFFF', '#8E9089'), slot(2, '#FFFFFF')]).getFinalMapping(13)).toEqual([1, 0]);
+  });
+
+  it('judges a picked tray by the approved colours', () => {
+    load('8E9089', 'F0F0F0');
+    const pick = (trayId: number) =>
+      map([slot(1, '#FFFFFF', '#8E9089')], { 13: { useDefault: false, manualMappings: { 1: trayId }, autoConfigured: false } })
+        .printerResults[0].matchStatus;
+    expect(pick(0)).toBe('full');
+    expect(pick(1)).toBe('partial');
+  });
+});
+
 describe('useMultiPrinterFilamentMapping: external spool only (#4128)', () => {
   it.each([[false, 0], [true, 254]])('with the flag %s it maps to tray %i', (externalOnly, tray) => {
     const petg = { tray_type: 'PETG', tray_color: '76D9F4FF' };

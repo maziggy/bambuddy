@@ -2659,6 +2659,70 @@ describe('PrintModal — per-plate filament override in model mode (#2552)', () 
     ]);
   });
 
+  describe('approved colours (#3721)', () => {
+    type Queued = { plate_id: number; filament_overrides?: Array<Record<string, unknown>> | null };
+    let queued: Queued[];
+
+    // Forces plate 2's blue slot and approves the first loaded colour, red, for it.
+    const approveRedOnPlate2 = async (user: ReturnType<typeof userEvent.setup>) => {
+      queued = [];
+      server.use(
+        http.post('/api/v1/queue/', async ({ request }) => {
+          queued.push((await request.json()) as Queued);
+          return HttpResponse.json({ id: queued.length, status: 'pending' });
+        }),
+      );
+      renderWithCache(<PrintModal mode="create" archiveId={1} archiveName="Two.gcode.3mf" onClose={mockOnClose} />);
+      await selectAnyX1CAndBothPlates(user);
+      await screen.findByText(/Filament Override — Plate 2/);
+      await user.click(screen.getAllByRole('checkbox', { name: /force color match/i })[1]);
+      await user.click(await screen.findByRole('combobox', { name: /add another color/i }));
+      await user.click(within(screen.getByRole('listbox')).getAllByRole('option')[1]);
+      expect(await screen.findByTestId('approved-color')).toBeInTheDocument();
+    };
+    const submitBoth = async (user: ReturnType<typeof userEvent.setup>) => {
+      await user.click(document.querySelector('button[type="submit"]') as HTMLElement);
+      await waitFor(() => expect(queued).toHaveLength(2));
+      return [1, 2].map((plate) => queued.find((q) => q.plate_id === plate)?.filament_overrides ?? null);
+    };
+
+    it('go with the plate that prints their slot only', async () => {
+      const user = userEvent.setup();
+      await approveRedOnPlate2(user);
+      expect(await submitBoth(user)).toEqual([
+        null,
+        [expect.objectContaining({ slot_id: 2, force_color_match: true, alt_colors: [expect.objectContaining({ color: '#FF0000' })] })],
+      ]);
+    });
+
+    it('stay when another plate is selected, like the tick', async () => {
+      const user = userEvent.setup();
+      await approveRedOnPlate2(user);
+      // Both plates -> only plate 2.
+      await user.click(screen.getByText('Plate 1'));
+      await waitFor(() => expect(screen.getAllByRole('checkbox', { name: /force color match/i })).toHaveLength(1));
+      expect(screen.getByTestId('approved-color')).toBeInTheDocument();
+      await user.click(document.querySelector('button[type="submit"]') as HTMLElement);
+      await waitFor(() => expect(queued).toHaveLength(1));
+      expect(queued[0].filament_overrides).toEqual([
+        expect.objectContaining({ slot_id: 2, force_color_match: true, alt_colors: [expect.objectContaining({ color: '#FF0000' })] }),
+      ]);
+    });
+
+    it('are dropped when the target model changes, the tick is not', async () => {
+      const user = userEvent.setup();
+      await approveRedOnPlate2(user);
+      const modelSelect = screen
+        .getAllByRole('combobox')
+        .find((el) => (el as HTMLSelectElement).options?.[0]?.text === 'Select a model...') as HTMLSelectElement;
+      await user.selectOptions(modelSelect, 'P1S');
+      await waitFor(() => expect(screen.queryByTestId('approved-color')).not.toBeInTheDocument());
+      const [, plate2] = await submitBoth(user);
+      expect(plate2).toEqual([expect.objectContaining({ slot_id: 2, force_color_match: true })]);
+      expect(plate2?.[0]).not.toHaveProperty('alt_colors');
+    });
+  });
+
   // #3733: a plate or model change cleared every tick without a word, and the
   // job was queued without force_color_match and printed in any colour.
   describe('keeps a "Force color match" tick (#3733)', () => {
@@ -4020,6 +4084,78 @@ describe('PrintModal — "Force color match" on a specific printer is saved (#34
       expect(patched[0].filament_overrides).toEqual([
         expect.objectContaining({ slot_id: 1, color: '#68724D', force_color_match: true }),
       ]);
+    });
+  });
+
+  // The printer holds green (A1) and black (A2).
+  describe('with approved colours (#3721)', () => {
+    const forced = (...alt_colors: Array<{ color: string; color_name: string; tray_info_idx?: string }>) => ({
+      slot_id: 1, type: 'PLA', color: '#CBC6B8', color_name: 'Bone', force_color_match: true, alt_colors,
+    });
+    const BLACK = { color: '#000000', color_name: 'Black', tray_info_idx: '' };
+    const RED = { color: '#FF0000', color_name: 'Red', tray_info_idx: '' };
+    const open = async (user: ReturnType<typeof userEvent.setup>, overrides: unknown[], item: Partial<PrintQueueItem> = {}) => {
+      render(
+        <PrintModal
+          mode="edit-queue-item"
+          archiveId={1}
+          archiveName="Job"
+          queueItem={printer01Item({ filament_overrides: overrides, ...item } as Partial<PrintQueueItem>)}
+          onClose={mockOnClose}
+        />,
+      );
+      if (item.target_model) {
+        await user.click(await screen.findByText(/specific printer/i));
+        await user.click(await screen.findByText('Printer 01'));
+      }
+      await openMapping(user);
+    };
+    const save = async (user: ReturnType<typeof userEvent.setup>) => {
+      await submit(user);
+      await waitFor(() => expect(patched).toHaveLength(1));
+      return patched[0];
+    };
+    const pickSlot = async (user: ReturnType<typeof userEvent.setup>, name: RegExp) => {
+      await user.click(await screen.findByRole('combobox', { name: /printer slot for/i }));
+      await user.click(within(await screen.findByRole('listbox')).getByRole('option', { name }));
+    };
+    const onModel = { printer_id: null, target_model: 'P1S', ams_mapping: null };
+
+    it('maps a job moved from a model to the second colour, and keeps the list', async () => {
+      const user = userEvent.setup();
+      await open(user, [forced(RED, BLACK)], onModel);
+      expect(screen.queryByTestId('forced-stand-in')).not.toBeInTheDocument();
+      expect(await save(user)).toMatchObject({ ams_mapping: [1], filament_overrides: [forced(RED, BLACK)] });
+    });
+
+    it('maps no other colour while none of them is loaded', async () => {
+      const user = userEvent.setup();
+      await open(user, [forced(RED)], onModel);
+      expect(await screen.findByTestId('forced-stand-in')).toHaveTextContent(/Bone|or Red/);
+      expect(await save(user)).toMatchObject({ ams_mapping: [-1], filament_overrides: [forced(RED)] });
+    });
+
+    it('keeps the list when a tray of an approved colour is picked', async () => {
+      const user = userEvent.setup();
+      await open(user, [forced(RED, BLACK)], onModel);
+      await pickSlot(user, /A2/);
+      expect(await save(user)).toMatchObject({ ams_mapping: [1], filament_overrides: [forced(RED, BLACK)] });
+    });
+
+    it('asks for the picked colour alone when it is not on the list', async () => {
+      const user = userEvent.setup();
+      await open(user, [forced(RED, BLACK)], onModel);
+      await pickSlot(user, /A1/);
+      const sent = await save(user);
+      expect(sent.filament_overrides).toEqual([expect.objectContaining({ color: '#68724D', force_color_match: true })]);
+      expect(sent.filament_overrides?.[0]).not.toHaveProperty('alt_colors');
+    });
+
+    it('sends the list without a colour removed here', async () => {
+      const user = userEvent.setup();
+      await open(user, [forced(RED, BLACK)]);
+      await user.click(screen.getByRole('button', { name: 'Remove Red' }));
+      expect((await save(user)).filament_overrides).toEqual([forced(BLACK)]);
     });
   });
 

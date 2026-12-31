@@ -2051,3 +2051,76 @@ describe('fallback to the nearest colour (#3917)', () => {
     expect(computeAmsMapping(reqs, matte)).toEqual([1]);
   });
 });
+
+describe('approved colours (#3721)', () => {
+  const WHITE = { color: '#FFFFFF' };
+  const GREY = { color: '#8E9089' };
+  const status = (...colors: string[]) =>
+    createPrinterStatus([
+      { id: 0, tray: colors.map((c, id) => ({ id, tray_type: 'PLA', tray_color: `${c}FF`, tray_info_idx: 'GFA00' })) },
+    ] as PrinterStatus['ams']);
+  const slot = (slot_id: number, ...accepted: { color: string; tray_info_idx?: string }[]) => ({
+    slot_id, type: 'PLA', color: accepted[0].color, used_grams: 5, accepted,
+  });
+  const compare = (filaments: Parameters<typeof buildFilamentComparison>[0], printer: PrinterStatus, manual = {}) =>
+    buildFilamentComparison(filaments, buildLoadedFilaments(printer), manual);
+
+  it('takes the second colour when only that one is loaded, as a match', () => {
+    const items = compare({ filaments: [slot(1, WHITE, GREY)] }, status('000000', '8E9089'));
+    expect(buildAmsMapping(items)).toEqual([1]);
+    expect(items[0].status).toBe('match');
+  });
+
+  it('prefers the first colour', () => {
+    expect(computeAmsMapping({ filaments: [slot(1, WHITE, GREY)] }, status('8E9089', 'FFFFFF'))).toEqual([1]);
+  });
+
+  it('takes neither a similar nor another colour', () => {
+    // F0F0F0 is "similar" to white, but not the same colour.
+    const items = compare({ filaments: [slot(1, WHITE, GREY)] }, status('F0F0F0', '000000'));
+    expect(buildAmsMapping(items)).toEqual([-1]);
+    // The type is loaded, only not in an approved colour.
+    expect(items[0]).toMatchObject({ loaded: undefined, status: 'type_only' });
+  });
+
+  it('says the type is missing when it is', () => {
+    const petg = { ...slot(1, WHITE, GREY), type: 'PETG' };
+    expect(compare({ filaments: [petg] }, status('FFFFFF'))[0].status).toBe('mismatch');
+  });
+
+  it('says the type is missing when it is only on the other nozzle', () => {
+    const tray = (color: string) => [{ id: 0, tray_type: 'PLA', tray_color: color, tray_info_idx: '' }];
+    const printer = (left: string, right: string, extra = {}) =>
+      ({
+        ...createPrinterStatus([{ id: 0, tray: tray(left) }, { id: 1, tray: right ? tray(right) : [] }] as PrinterStatus['ams']),
+        ams_extruder_map: { '0': 1, '1': 0 },
+        ...extra,
+      }) as PrinterStatus;
+    const reqs = { filaments: [{ ...slot(1, WHITE, GREY), nozzle_id: 0 }] };
+    // White on the left, the slot prints on the right.
+    expect(compare(reqs, printer('FFFFFFFF', ''))[0]).toMatchObject({ loaded: undefined, status: 'mismatch' });
+    expect(compare(reqs, printer('FFFFFFFF', '000000FF'))[0].status).toBe('type_only');
+  });
+
+  it('judges each colour with its own variant', () => {
+    const reqs = { filaments: [slot(1, { ...WHITE, tray_info_idx: 'GFA01' }, GREY)] };
+    expect(computeAmsMapping(reqs, status('FFFFFF', '8E9089'))).toEqual([1]);
+  });
+
+  it('leaves the only white tray to the slot that accepts nothing else, and to it before an unforced one', () => {
+    const unforced = { slot_id: 1, type: 'PLA', color: '#FFFFFF', used_grams: 5 };
+    const reqs = { filaments: [unforced, slot(2, WHITE, GREY), slot(3, WHITE)] };
+    expect(computeAmsMapping(reqs, status('FFFFFF', '8E9089', '000000'))).toEqual([2, 1, 0]);
+  });
+
+  it('a hand-picked tray counts as a match when its colour is approved', () => {
+    const reqs = { filaments: [slot(1, WHITE, GREY)] };
+    const printer = status('FFFFFF', '8E9089', '000000');
+    expect(compare(reqs, printer, { 1: 1 })[0]).toMatchObject({ status: 'match', isManual: true });
+    expect(compare(reqs, printer, { 1: 2 })[0].status).toBe('type_only');
+  });
+
+  it('maps a forced slot as before while no slot has a choice', () => {
+    expect(computeAmsMapping({ filaments: [slot(1, WHITE)] }, status('000000', 'F0F0F0'))).toEqual([1]);
+  });
+});

@@ -1,4 +1,4 @@
-import type { PrintQueueItem, Printer, CalibrationMode } from '../../api/client';
+import type { ApprovedColor, PrintQueueItem, Printer, CalibrationMode } from '../../api/client';
 import type { MixedFilament } from '../../types/plates';
 import type { VariantCandidate } from './VariantCandidates';
 import type { SeparateJobsProgress, SeparateJobsResume } from './separateJobs';
@@ -287,6 +287,8 @@ export interface FilamentReqsData {
      *  other model. */
     nozzle_diameter?: string;
     volume_type?: string;
+    /** The colours a forced slot accepts, for the tray matchers (#3721). */
+    accepted?: ApprovedColor[];
   }>;
   /** Mixed filaments the plate prints from the ones above (#3901); never mapped. */
   mixed_filaments?: MixedFilament[];
@@ -339,6 +341,8 @@ export interface FilamentMappingProps {
   forceColorMatch?: Record<number, boolean>;
   /** Called when a slot's force-color-match checkbox is toggled. */
   onForceColorMatchChange?: (slotId: number, value: boolean) => void;
+  /** Called with the further approved colours left after one was removed (#3721). */
+  onApprovedColorsChange?: (slotId: number, colors: ApprovedColor[]) => void;
   /** Slots whose tray is the one the job was saved with while the job keeps
    *  its forced colour for them (#3711): shown as picked, but not a pick
    *  made here, so they wait for the forced colour like an auto-filled slot. */

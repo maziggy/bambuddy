@@ -1061,3 +1061,98 @@ describe('FilamentOverride — mixed filaments (#3901)', () => {
   });
 });
 
+
+describe('FilamentOverride approved colours (#3721)', () => {
+  const GREEN = { color: '#00FF00', color_name: 'Green' };
+  const renderForced = (extra: Partial<React.ComponentProps<typeof FilamentOverride>> = {}) => {
+    const onApproved = vi.fn();
+    render(
+      <FilamentOverride
+        filamentReqs={defaultFilamentReqs}
+        availableFilaments={defaultAvailable}
+        overrides={{}}
+        onChange={mockOnChange}
+        forceColorMatch={{ 1: true }}
+        approvedColors={{}}
+        onApprovedColorsChange={onApproved}
+        {...extra}
+      />,
+    );
+    return onApproved;
+  };
+  const pickValue = (index: number, value: string) =>
+    fireEvent.click(openPicker(index).find((o) => o.getAttribute('data-value') === value) as HTMLElement);
+
+  it('is there only while the colour is forced', () => {
+    renderForced({ forceColorMatch: {}, approvedColors: { 1: [GREEN] } });
+    expect(screen.queryByTestId('approved-colors')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('combobox')).toHaveLength(1);
+  });
+
+  it("adds a loaded colour, without touching the slot's own", () => {
+    const onApproved = renderForced();
+    expect(screen.getByTestId('approved-colors')).toHaveTextContent('Also accepted:');
+    // The slot's own red is not offered again.
+    expect(optionValues(1)).toEqual(['', 'PLA|#00FF00']);
+    fireEvent.click(screen.getAllByRole('option')[1]);
+    expect(onApproved).toHaveBeenCalledWith(1, [{ color: '#00FF00', color_name: expect.any(String) }]);
+    expect(mockOnChange).not.toHaveBeenCalled();
+  });
+
+  it("adds a loaded colour under its spool's own name (#4093)", () => {
+    const named = (color_name: string) => ({ ...defaultAvailable[0], color: '#00FF00', color_name });
+    const onApproved = renderForced({ availableFilaments: [named('Grass'), named('Lime')] });
+    // Two spools of one hex are two rows; the picked one gives the name.
+    expect(optionValues(1)).toEqual(['', 'PLA|#00FF00', 'PLA|#00FF00||1']);
+    fireEvent.click(screen.getAllByRole('option')[2]);
+    expect(onApproved).toHaveBeenCalledWith(1, [{ color: '#00FF00', color_name: 'Lime' }]);
+  });
+
+  it('adds an inventory colour with its variant and own name, after the ones there', () => {
+    const onApproved = renderForced({
+      approvedColors: { 1: [GREEN] },
+      inventoryEnabled: true,
+      inventoryFilaments: [
+        {
+          type: 'PLA', color: '#7D6556', tray_info_idx: 'GFA01', subtype: 'Matte', color_name: 'Earth Brown', rgba: '7D6556FF',
+          extra_colors: null, effect_type: null, spool_count: 1, remaining_grams: 500,
+        },
+      ],
+    });
+    pickValue(1, 'PLA|#7D6556|GFA01');
+    expect(onApproved).toHaveBeenCalledWith(1, [
+      GREEN,
+      { color: '#7D6556', color_name: 'Earth Brown', tray_info_idx: 'GFA01' },
+    ]);
+  });
+
+  it('removes a colour, and drops the picker once nothing is left to add', () => {
+    const onApproved = renderForced({ approvedColors: { 1: [GREEN] } });
+    expect(screen.getByTestId('approved-color')).toHaveTextContent('Green');
+    expect(screen.getAllByRole('combobox')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Green' }));
+    expect(onApproved).toHaveBeenCalledWith(1, []);
+  });
+
+  it("does not list the slot's own colour as another one", () => {
+    renderForced({ overrides: { 1: { type: 'PLA', color: '#00FF00' } }, approvedColors: { 1: [GREEN] } });
+    expect(screen.queryByTestId('approved-color')).not.toBeInTheDocument();
+    expect(optionValues(1)).toEqual(['', 'PLA|#FF0000']);
+  });
+
+  it('does not say the job waits for a sold-out colour when another one is approved', () => {
+    renderForced({
+      overrides: { 1: { type: 'PLA', color: '#0000FF' } },
+      approvedColors: { 1: [GREEN] },
+      inventoryEnabled: true,
+      inventoryFilaments: [
+        {
+          type: 'PLA', color: '#0000FF', tray_info_idx: '', subtype: null, color_name: 'Blue', rgba: '0000FFFF',
+          extra_colors: null, effect_type: null, spool_count: 0, remaining_grams: 0,
+        },
+      ],
+    });
+    expect(screen.getByRole('alert').textContent).toMatch(/None of this filament is left/);
+    expect(screen.getByRole('alert').textContent).not.toMatch(/wait/);
+  });
+});

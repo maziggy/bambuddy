@@ -50,7 +50,12 @@ describe('VariantCandidates read-only (#3846)', () => {
         filename: 'part-p1s.3mf',
         sliced_for_model: 'P1S',
         plate_id: 2,
-        filament_overrides: [{ slot_id: 1, type: 'PETG', color: '#FF0000', color_name: 'Red' }],
+        filament_overrides: [
+          {
+            slot_id: 1, type: 'PETG', color: '#FF0000', color_name: 'Red',
+            force_color_match: true, alt_colors: [{ color: '#0000FF', color_name: 'Blue' }],
+          },
+        ],
       },
     ];
 
@@ -59,7 +64,7 @@ describe('VariantCandidates read-only (#3846)', () => {
     );
 
     await waitFor(() => expect(getByText('Gears')).toBeInTheDocument());
-    expect(getByRole('img', { name: /part-p1s\.3mf.*PETG Red/ })).toBeInTheDocument();
+    expect(getByRole('img', { name: /part-p1s\.3mf.*PETG Red or Blue/ })).toBeInTheDocument();
     expect(queryByRole('combobox')).toBeNull();
     expect(onPlateChange).not.toHaveBeenCalled();
   });

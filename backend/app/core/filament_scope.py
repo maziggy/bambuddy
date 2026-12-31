@@ -36,6 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.schemas.auth import FilamentPolicyBrief
 from backend.app.schemas.group import FilamentRuleSchema
+from backend.app.utils.approved_colors import accepted_colors
 from backend.app.utils.filament_types import canonical_filament_type
 
 RuleMatch = Literal["material", "filament_id"]
@@ -96,8 +97,17 @@ class FilamentScope:
         return any(policy.allows(filament_type, filament_id) for policy in self.policies)
 
     def blocked_requirements(self, requirements: Iterable[Mapping]) -> list[Mapping]:
-        """The file's filament slots (``extract_filament_requirements`` entries) not allowed."""
-        return [r for r in requirements if not self.allows(r.get("type"), r.get("tray_info_idx"))]
+        """The file's filament slots (``extract_filament_requirements`` entries) not allowed.
+
+        A slot that accepts several filaments (``judged_requirements``, #3721) is
+        blocked only when none of them is allowed, and is then listed with each.
+        """
+        blocked: list[Mapping] = []
+        for r in requirements:
+            accepted = [{**r, "tray_info_idx": i} for i in r["accepted_ids"]] if r.get("accepted_ids") else [r]
+            if not any(self.allows(a.get("type"), a.get("tray_info_idx")) for a in accepted):
+                blocked += accepted
+        return blocked
 
     def blocked_tray_ids(self, loaded: Iterable[Mapping]) -> set[int]:
         """Global tray ids (``_build_loaded_filaments`` entries) holding a filament not allowed."""
@@ -252,6 +262,10 @@ def judged_requirements(requirements: Iterable[Mapping], overrides: Iterable[obj
     a spool the creator may not use, so the tray it prints from is what is
     judged. Judged by its type alone, a group that allows only filament ids
     would refuse a colour swap onto one of its own spools.
+
+    A forced slot with several approved colours carries the ids of all of them
+    in ``accepted_ids``: one allowed filament is enough, since the matcher never
+    takes a blocked spool (#3721). One colour naming no id leaves it unjudged.
     """
     by_slot: dict[int, Mapping] = {}
     for override in overrides or ():
@@ -266,9 +280,12 @@ def judged_requirements(requirements: Iterable[Mapping], overrides: Iterable[obj
         if override is None:
             judged.append(req)
             continue
-        filament_id = str(override.get("tray_info_idx") or "").strip() if override.get("force_color_match") else ""
-        if filament_id:
-            judged.append({**req, "type": override.get("type", ""), "tray_info_idx": filament_id})
+        if not override.get("force_color_match"):
+            continue
+        ids = [c["tray_info_idx"].strip() for c in accepted_colors(override)]
+        if all(ids):
+            entry = {**req, "type": override.get("type", ""), "tray_info_idx": ids[0]}
+            judged.append({**entry, "accepted_ids": ids} if len(ids) > 1 else entry)
     return judged
 
 

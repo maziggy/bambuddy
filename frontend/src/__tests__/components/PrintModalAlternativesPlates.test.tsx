@@ -220,6 +220,33 @@ describe('PrintModal alternatives with the same plates', () => {
     }
   });
 
+  it('sends the approved colours of a slot with every version (#3721)', async () => {
+    server.use(
+      http.get('/api/v1/printers/available-filaments', () =>
+        HttpResponse.json(
+          ['#FFFFFF', '#8E9089'].map((color) => ({
+            type: 'PLA', color, tray_info_idx: 'GFA00', tray_sub_brands: 'PLA Basic', extruder_id: null,
+          })),
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderAlternatives();
+    await waitFor(() => expect(screen.getByText('Filament Override')).toBeInTheDocument());
+    await user.click(screen.getByRole('checkbox', { name: /force color match/i }));
+    await user.click(await screen.findByRole('combobox', { name: /add another color/i }));
+    await user.click(screen.getByRole('option', { name: /8E9089/i }));
+    await user.click(printButton());
+
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0].variants).toHaveLength(2);
+    for (const variant of posted[0].variants) {
+      expect(variant.filament_overrides).toEqual([
+        expect.objectContaining({ slot_id: 1, force_color_match: true, alt_colors: [expect.objectContaining({ color: '#8E9089' })] }),
+      ]);
+    }
+  });
+
   it('queues one job per ticked plate, named by its plate and grouped in one batch', async () => {
     const user = userEvent.setup();
     renderAlternatives();

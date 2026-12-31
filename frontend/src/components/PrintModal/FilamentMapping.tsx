@@ -5,10 +5,11 @@ import { useExternalSlots } from '../../utils/externalSlot';
 import { Circle, Check, AlertTriangle, RefreshCw, ChevronDown, ChevronUp, Palette } from 'lucide-react';
 import { api } from '../../api/client';
 import type { SlotSpoolIdentity } from '../../api/client';
-import { externalSpoolStatus, useFilamentMapping } from '../../hooks/useFilamentMapping';
+import { externalSpoolStatus, feedsSlot, useFilamentMapping } from '../../hooks/useFilamentMapping';
 import { effectivePreferLowest, filamentTypesCompatible, forcedColorsMatch, FTS_INLET_SIDE, normalizeColorForCompare } from '../../utils/amsHelpers';
 import { disambiguateColorNames, getColorName } from '../../utils/colors';
 import { MixedFilamentList } from '../MixedFilamentList';
+import { ApprovedColors } from './ApprovedColors';
 import { NozzleBadge } from './NozzleBadge';
 import { SlotPicker } from './SlotPicker';
 import { displayHex } from './displayHex';
@@ -18,6 +19,7 @@ import type { FilamentMappingProps, RackGroupInfo } from './types';
 import { useUiSettings } from '../../hooks/useUiSettings';
 import { useFilamentPolicies } from '../../hooks/useFilamentPolicies';
 import { filamentName } from '../../utils/filamentScope';
+import { fitsAccepted, hasColorChoice, joinColorNames } from '../../utils/approvedColors';
 import { formatRackHotend } from '../../utils/rackHotend';
 
 /**
@@ -38,6 +40,7 @@ export function FilamentMapping({
   defaultExpanded = false,
   forceColorMatch,
   onForceColorMatchChange,
+  onApprovedColorsChange,
   keptForcedSlots,
   externalSpoolOnly = false,
   plateLabel,
@@ -237,8 +240,9 @@ export function FilamentMapping({
     let total = 0;
     for (const item of filamentComparison) {
       const trayId = item.loaded?.globalTrayId;
-      if (trayId == null) continue;
-      const assignedCost = trayCostMap.get(trayId) ?? null;
+      // A slot waiting for one of its approved colours is priced at the default rate (#3721).
+      if (trayId == null && !hasColorChoice(item)) continue;
+      const assignedCost = (trayId != null ? trayCostMap.get(trayId) : null) ?? null;
       const costPerKg = assignedCost ?? defaultCostPerKg;
       if (costPerKg > 0) {
         total += (item.used_grams / 1000) * costPerKg;
@@ -489,16 +493,34 @@ export function FilamentMapping({
               { name: colorLabel, hex: item.color },
               { name: item.loaded?.colorName, hex: item.loaded?.color },
             );
+            // Every colour a forced slot accepts, "White or Grey" (#3721).
+            const alternatives = item.accepted?.slice(1) ?? [];
+            const acceptedLabel = joinColorNames(
+              [requiredColorLabel, ...alternatives.map((c) => c.color_name || getColorName(c.color))],
+              t('queueTodo.or'),
+            );
             // A forced slot the dialog filled with a spool of another colour on
             // its own waits for its colour: the job is saved asking for it, and
             // the scheduler will not print from that spool (#3711). Picking a
             // slot here makes its spool the slot's filament. Judged on type and
-            // colour only, the part of the scheduler's rule a user can see.
+            // colour only, the part of the scheduler's rule a user can see. A slot
+            // with a choice of colours has no spool while none of them is loaded.
             const waitsForForcedColor =
               (forceColorMatch?.[slotId] ?? false) &&
               (!item.isManual || (keptForcedSlots?.includes(slotId) ?? false)) &&
-              !!item.loaded &&
-              !(filamentTypesCompatible(item.loaded.type, item.type) && forcedColorsMatch(item.loaded.color, item.color));
+              (item.loaded
+                ? !filamentTypesCompatible(item.loaded.type, item.type) ||
+                  !(alternatives.length > 0
+                    ? fitsAccepted(item.accepted, item.loaded.color, item.loaded.trayInfoIdx)
+                    : forcedColorsMatch(item.loaded.color, item.color))
+                : alternatives.length > 0 &&
+                  // One is loaded, only where this slot cannot reach it: nothing to wait for.
+                  !loadedFilaments.some(
+                    (f) =>
+                      filamentTypesCompatible(f.type, item.type) &&
+                      fitsAccepted(item.accepted, f.color, f.trayInfoIdx) &&
+                      !feedsSlot(item, f, matchedStatus?.fila_switch?.installed === true),
+                  ));
             return (
             <div key={idx} className="space-y-1">
               {/*
@@ -521,7 +543,7 @@ export function FilamentMapping({
                 }`}
               >
                 {/* Required color */}
-                <span title={t('printModal.requiredTooltip', { name: resolvedName, color: requiredColorLabel })}>
+                <span title={t('printModal.requiredTooltip', { name: resolvedName, color: acceptedLabel })}>
                   <Circle className="w-3 h-3" fill={item.color} stroke={item.color} />
                 </span>
                 {/* Required type + grams + nozzle badge. Only the name
@@ -658,7 +680,7 @@ export function FilamentMapping({
                     title={
                       requiredColorLabel && loadedColorLabel
                         ? t('printModal.sameTypeDifferentColorDetail', {
-                            required: requiredColorLabel,
+                            required: acceptedLabel,
                             loaded: loadedColorLabel,
                           })
                         : t('printModal.sameTypeDifferentColor')
@@ -685,9 +707,15 @@ export function FilamentMapping({
                   {t('printModal.forceColorMatch')}
                 </label>
               )}
+              {canForceMatch && forceColorMatch?.[slotId] && onApprovedColorsChange && (
+                <ApprovedColors
+                  colors={alternatives}
+                  onChange={(colors) => onApprovedColorsChange(slotId, colors)}
+                />
+              )}
               {canForceMatch && waitsForForcedColor && (
                 <p className="text-xs text-yellow-600 dark:text-yellow-400 pl-5" data-testid="forced-stand-in">
-                  {t('printModal.forcedColorStandIn', { color: requiredColorLabel })}
+                  {t(item.loaded ? 'printModal.forcedColorStandIn' : 'printModal.approvedColorsWait', { color: acceptedLabel })}
                 </p>
               )}
             </div>

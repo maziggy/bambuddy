@@ -3272,6 +3272,8 @@ export interface QueueTodoFilament {
   short_trays?: { ams_id: number; tray_id: number; remaining_grams: number | null }[];
   // What the job prints of a short filament, in grams.
   required_grams?: number | null;
+  // The other colours the job accepts for it: a spool in any one of them will do (#3721).
+  alt_colors?: { color: string; color_name: string }[];
 }
 export interface QueueTodoEntry {
   kind: QueueTodoKind;
@@ -3295,6 +3297,23 @@ export interface QueueTodoGroup {
   entries: QueueTodoEntry[];
 }
 export interface QueueTodo { count: number; groups: QueueTodoGroup[] }
+
+/** A further colour a forced slot accepts (#3721). */
+export interface ApprovedColor {
+  color: string;
+  color_name?: string;
+  tray_info_idx?: string;
+}
+/** A queue job's filament for one slot. `alt_colors` counts only with `force_color_match`. */
+export interface QueueFilamentOverride {
+  slot_id: number;
+  type: string;
+  color: string;
+  color_name?: string;
+  tray_info_idx?: string;
+  force_color_match?: boolean;
+  alt_colors?: ApprovedColor[];
+}
 
 export interface PrintQueueItem {
   id: number;
@@ -3359,7 +3378,7 @@ export interface PrintQueueItem {
   // for its archive, when made against this row's printer.
   slicer_ams_mapping?: number[] | null;
   ams_mapping: number[] | null;  // AMS slot mapping for multi-color prints
-  filament_overrides: Array<{ slot_id: number; type: string; color: string; color_name?: string; tray_info_idx?: string; force_color_match?: boolean }> | null;  // Filament overrides for model-based assignment
+  filament_overrides: QueueFilamentOverride[] | null;  // Filament overrides for model-based assignment
   plate_id: number | null;  // Plate ID for multi-plate 3MF files
   // Print options
   bed_levelling: CalibrationMode;
@@ -3502,7 +3521,7 @@ export interface PrintQueueItemCreate {
   target_model?: string | null;  // Target printer model (mutually exclusive with printer_id)
   extra_target_models?: string[] | null;  // More models it may also run on (#2590); [] clears
   target_location?: string | null;  // Target location filter (only used with target_model)
-  filament_overrides?: Array<{ slot_id: number; type: string; color: string; color_name?: string; tray_info_idx?: string; force_color_match?: boolean }> | null;
+  filament_overrides?: QueueFilamentOverride[] | null;
   archive_id?: number | null;
   library_file_id?: number | null;
   scheduled_time?: string | null;
@@ -3564,7 +3583,7 @@ export interface QueueVariantCreate {
   plate_id?: number | null;
   ams_mapping?: number[] | null;
   nozzle_mapping?: number[] | null;
-  filament_overrides?: Array<{ slot_id: number; type: string; color: string; color_name?: string; tray_info_idx?: string; force_color_match?: boolean }> | null;
+  filament_overrides?: QueueFilamentOverride[] | null;
   /** This alternative's slice clears its own plate (#3576); omit to take the file's flag. */
   clears_plate?: boolean;
   // Prints from the external spool only (#4128); omitted like clears_plate
@@ -3610,7 +3629,7 @@ export interface PrintQueueItemUpdate {
   target_model?: string | null;  // Target printer model (mutually exclusive with printer_id)
   extra_target_models?: string[] | null;  // More models it may also run on (#2590); [] clears
   target_location?: string | null;  // Target location filter (only used with target_model)
-  filament_overrides?: Array<{ slot_id: number; type: string; color: string; color_name?: string; tray_info_idx?: string; force_color_match?: boolean }> | null;
+  filament_overrides?: QueueFilamentOverride[] | null;
   position?: number;
   scheduled_time?: string | null;
   require_previous_success?: boolean;

@@ -8,6 +8,7 @@ import { SpoolIcon } from './SpoolIcon';
 import { resolveSpoolColorName, spoolColorString } from '../../utils/colors';
 import { shownCostPerKg } from '../../utils/spoolCost';
 import { DEFAULT_CORE_WEIGHT_G } from '../../utils/weight';
+import { formatNumber } from '../../utils/number';
 
 interface InventorySpoolInfoCardProps {
   spool: InventorySpool;
@@ -225,7 +226,7 @@ export function InventorySpoolInfoCard({
         {costPerKg.rate != null && costPerKg.rate > 0 && (
           <div className="flex justify-between items-center">
             <span className="text-zinc-500">{t('spoolbuddy.inventory.costPerKg', 'Cost/kg')}</span>
-            <span className="font-mono text-zinc-300">{costPerKg.rate.toFixed(2)}/kg</span>
+            <span className="font-mono text-zinc-300">{formatNumber(costPerKg.rate, 2)}/kg</span>
           </div>
         )}
         {kFactorSummary && (

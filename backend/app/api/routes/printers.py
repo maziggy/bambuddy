@@ -523,6 +523,11 @@ async def update_printer(
         "plate_capacity" in update_data and update_data["plate_capacity"] != plates_before[0]
     ) or update_data.get("plates_remaining") is not None
 
+    # A maintenance reason belongs to maintenance mode only (#3800): switching the
+    # mode off clears it, also when the request doesn't mention it.
+    if update_data.get("is_active", printer.is_active):
+        update_data["maintenance_reason"] = None
+
     for field, value in update_data.items():
         setattr(printer, field, value)
 

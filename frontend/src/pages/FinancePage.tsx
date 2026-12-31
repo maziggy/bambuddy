@@ -10,6 +10,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { getCurrencySymbol } from '../utils/currency';
 import { parseUTCDate } from '../utils/date';
+import { formatNumber } from '../utils/number';
 
 type PartialPrintStatus = 'aborted' | 'failed' | 'cancelled';
 
@@ -665,7 +666,7 @@ export function FinancePage() {
 
   const formatBudgetProgress = (center: { budget_available: number | null; budget_limit: number | null }) => {
     if (center.budget_limit == null || center.budget_available == null) return t('finance.unlimited', 'Unlimited');
-    return `${currencySymbol}${center.budget_available.toFixed(2)}/${currencySymbol}${center.budget_limit.toFixed(2)}`;
+    return `${currencySymbol}${formatNumber(center.budget_available, 2)}/${currencySymbol}${formatNumber(center.budget_limit, 2)}`;
   };
 
   if (!canAccessFinance) {
@@ -756,7 +757,7 @@ export function FinancePage() {
           </CardHeader>
           <CardContent className="pt-1">
             <p className="text-3xl font-semibold text-white leading-tight">
-              {walletLoading ? t('common.loading', 'Loading...') : `${currencySymbol}${(wallet?.balance ?? 0).toFixed(2)}`}
+              {walletLoading ? t('common.loading', 'Loading...') : `${currencySymbol}${formatNumber(wallet?.balance ?? 0, 2)}`}
             </p>
           </CardContent>
         </Card>
@@ -1095,7 +1096,7 @@ export function FinancePage() {
                               {showCostCenterAccountColumn && (
                                 <td className={tableCellClass}>{center.is_private ? getPrivateOwnerLabel(center.owner_user_id) : t('finance.shared', 'Shared')}</td>
                               )}
-                              <td className={tableCellClass}>{currencySymbol}{center.total_balance.toFixed(2)}</td>
+                              <td className={tableCellClass}>{currencySymbol}{formatNumber(center.total_balance, 2)}</td>
                               <td className={tableCellClass}>
                               <div className="flex flex-col gap-0.5">
                                 <span>{formatBudgetProgress(center)}</span>
@@ -1243,12 +1244,12 @@ export function FinancePage() {
                             </td>
                             <td className={tableCellClass}>{(parsed?.cleanedDescription ?? tx.description) || '-'}</td>
                             <td className={`${tableCellClass} ${positive ? 'text-green-400' : 'text-red-400'}`}>
-                            {positive ? '+' : '-'}{currencySymbol}{Math.abs(tx.amount).toFixed(2)}
+                            {positive ? '+' : '-'}{currencySymbol}{formatNumber(Math.abs(tx.amount), 2)}
                           </td>
                             <td className={tableCellClass}>{
                               tx.balance_after == null
                                 ? '-'
-                                : `${tx.balance_after < 0 ? '-' : ''}${currencySymbol}${Math.abs(tx.balance_after).toFixed(2)}`
+                                : `${tx.balance_after < 0 ? '-' : ''}${currencySymbol}${formatNumber(Math.abs(tx.balance_after), 2)}`
                             }</td>
                             {showCostCenterAccountColumn && (
                               <td className={tableCellClass}>

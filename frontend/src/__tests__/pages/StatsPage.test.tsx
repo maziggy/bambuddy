@@ -8,6 +8,7 @@ import { render } from '../utils';
 import { StatsPage } from '../../pages/StatsPage';
 import { http, HttpResponse } from 'msw';
 import { server } from '../mocks/server';
+import { setNumberFormat } from '../../utils/number';
 
 // Complete mock stats matching ArchiveStats interface
 const mockStats = {
@@ -251,6 +252,18 @@ describe('StatsPage', () => {
   });
 
   describe('cost display', () => {
+    it('writes the costs in the chosen number format (#4189)', async () => {
+      setNumberFormat('comma');
+      try {
+        server.use(http.get('/api/v1/archives/stats', () => HttpResponse.json({ ...mockStats, total_cost: 12345.6 })));
+        render(<StatsPage />);
+
+        expect(await screen.findByText(/12\.345,60/)).toBeInTheDocument();
+      } finally {
+        setNumberFormat('system');
+      }
+    });
+
     it('shows filament cost', async () => {
       render(<StatsPage />);
 

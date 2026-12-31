@@ -109,6 +109,7 @@ import { useToast } from '../contexts/ToastContext';
 import { useAuth } from '../contexts/AuthContext';
 import { formatFileSize } from '../utils/file';
 import { useUiSettings } from '../hooks/useUiSettings';
+import { formatNumber } from '../utils/number';
 
 type TFunction = (key: string, options?: Record<string, unknown>) => string;
 
@@ -1328,7 +1329,7 @@ function ArchiveCard({
           {(archive.print_time_seconds || archive.actual_time_seconds) && (
             <div className="flex items-center gap-1.5 text-bambu-gray" title={
               archive.time_accuracy
-                ? `Estimated: ${formatDuration(archive.time_estimate_seconds || archive.print_time_seconds || 0)}\nActual: ${formatDuration(archive.actual_time_seconds || 0)}\nAccuracy: ${archive.time_accuracy.toFixed(0)}%`
+                ? `Estimated: ${formatDuration(archive.time_estimate_seconds || archive.print_time_seconds || 0)}\nActual: ${formatDuration(archive.actual_time_seconds || 0)}\nAccuracy: ${formatNumber(archive.time_accuracy, 0)}%`
                 : archive.actual_time_seconds
                   ? `Actual: ${formatDuration(archive.actual_time_seconds)}`
                   : `Estimated: ${formatDuration(archive.print_time_seconds || 0)}`
@@ -1343,7 +1344,7 @@ function ArchiveCard({
                       ? 'bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-400'
                       : 'bg-orange-100 dark:bg-orange-500/20 text-orange-700 dark:text-orange-400'
                 }`}>
-                  {timeDeviation > 0 ? '+' : ''}{(timeDeviation * 100).toFixed(0)}%
+                  {timeDeviation > 0 ? '+' : ''}{formatNumber(timeDeviation * 100, 0)}%
                 </span>
               )}
             </div>
@@ -1361,7 +1362,7 @@ function ArchiveCard({
                   data-testid="archive-grams"
                 >
                   <Package className="w-3 h-3" />
-                  {totals.grams.toFixed(1)}g
+                  {formatNumber(totals.grams, 1)}g
                 </div>
               )}
               {(totals.cost != null || totals.energyCost != null || totals.wearCost != null) && (
@@ -1374,17 +1375,17 @@ function ArchiveCard({
                     >
                       <Coins className="w-3 h-3" />
                       {archive.status === 'printing' && '~'}
-                      {currency}{totals.cost.toFixed(2)}
+                      {currency}{formatNumber(totals.cost, 2)}
                     </div>
                   )}
                   {totals.energyCost != null && (
                     <div
                       className="flex items-center gap-1.5"
-                      title={`${t('archives.card.totalOfRuns', { count: archive.run_count })}\n${t('stats.energyUsed')}: ${totals.energyKwh?.toFixed(3) || 'N/A'} kWh`}
+                      title={`${t('archives.card.totalOfRuns', { count: archive.run_count })}\n${t('stats.energyUsed')}: ${totals.energyKwh != null ? formatNumber(totals.energyKwh, 3) : 'N/A'} kWh`}
                       data-testid="archive-energy-cost"
                     >
                       <Zap className="w-3 h-3" />
-                      {currency}{totals.energyCost.toFixed(2)}
+                      {currency}{formatNumber(totals.energyCost, 2)}
                     </div>
                   )}
                   {totals.wearCost != null && (
@@ -1393,7 +1394,7 @@ function ArchiveCard({
                       title={`${t('archives.card.totalOfRuns', { count: archive.run_count })}\n${t('archives.card.wearCost')}`}
                     >
                       <Wrench className="w-3 h-3" />
-                      {currency}{totals.wearCost.toFixed(2)}
+                      {currency}{formatNumber(totals.wearCost, 2)}
                     </div>
                   )}
                 </div>
@@ -1408,7 +1409,7 @@ function ArchiveCard({
               data-testid="archive-grams"
             >
               <Package className="w-3 h-3" />
-              {archive.filament_used_grams.toFixed(1)}g
+              {formatNumber(archive.filament_used_grams, 1)}g
             </div>
           )}
           {(archive.cost != null || archive.energy_cost != null || archive.wear_cost != null) && (
@@ -1430,23 +1431,23 @@ function ArchiveCard({
                 >
                   <Coins className="w-3 h-3" />
                   {archive.status === 'printing' && '~'}
-                  {currency}{archive.cost.toFixed(2)}
+                  {currency}{formatNumber(archive.cost, 2)}
                 </div>
               )}
                 {archive.energy_cost != null && (
                   <div
                     className="flex items-center gap-1.5"
-                    title={`${t('stats.energyUsed')}: ${archive.energy_kwh?.toFixed(3) || 'N/A'} kWh`}
+                    title={`${t('stats.energyUsed')}: ${archive.energy_kwh != null ? formatNumber(archive.energy_kwh, 3) : 'N/A'} kWh`}
                     data-testid="archive-energy-cost"
                   >
                     <Zap className="w-3 h-3" />
-                    {currency}{archive.energy_cost.toFixed(2)}
+                    {currency}{formatNumber(archive.energy_cost, 2)}
                   </div>
                 )}
                 {archive.wear_cost != null && (
                   <div className="flex items-center gap-1.5" title={t('archives.card.wearCost')}>
                     <Wrench className="w-3 h-3" />
-                    {currency}{archive.wear_cost.toFixed(2)}
+                    {currency}{formatNumber(archive.wear_cost, 2)}
                   </div>
                 )}
             </div>
@@ -3683,13 +3684,13 @@ export function ArchivesPage() {
           // plate that printed. One decimal matches the per-archive log table.
           return (
             <span className="text-bambu-gray-light whitespace-nowrap tabular-nums">
-              {entry.filament_used_grams != null ? `${entry.filament_used_grams.toFixed(1)} g` : '—'}
+              {entry.filament_used_grams != null ? `${formatNumber(entry.filament_used_grams, 1)} g` : '—'}
             </span>
           );
         case 'cost':
           return (
             <span className="text-bambu-gray-light whitespace-nowrap tabular-nums">
-              {entry.cost != null ? `${currency}${entry.cost.toFixed(2)}` : '—'}
+              {entry.cost != null ? `${currency}${formatNumber(entry.cost, 2)}` : '—'}
             </span>
           );
         case 'energy':
@@ -3698,19 +3699,19 @@ export function ArchivesPage() {
           // measurement genuinely isn't in yet.
           return (
             <span className="text-bambu-gray-light whitespace-nowrap tabular-nums">
-              {entry.energy_kwh != null ? `${entry.energy_kwh.toFixed(2)} kWh` : '—'}
+              {entry.energy_kwh != null ? `${formatNumber(entry.energy_kwh, 2)} kWh` : '—'}
             </span>
           );
         case 'energy_cost':
           return (
             <span className="text-bambu-gray-light whitespace-nowrap tabular-nums">
-              {entry.energy_cost != null ? `${currency}${entry.energy_cost.toFixed(2)}` : '—'}
+              {entry.energy_cost != null ? `${currency}${formatNumber(entry.energy_cost, 2)}` : '—'}
             </span>
           );
         case 'wear_cost':
           return (
             <span className="text-bambu-gray-light whitespace-nowrap tabular-nums">
-              {entry.wear_cost != null ? `${currency}${entry.wear_cost.toFixed(2)}` : '—'}
+              {entry.wear_cost != null ? `${currency}${formatNumber(entry.wear_cost, 2)}` : '—'}
             </span>
           );
         default:

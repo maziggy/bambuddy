@@ -385,11 +385,12 @@ describe('SpoolBuddySettingsPage', () => {
         saved = value;
         return { status: 'ok', scan_start_weight: value };
       });
-      renderPage();
+      view = renderPage();
       fireEvent.click(await screen.findByText('Scale'));
       await screen.findByText(`${grams} g`);
       return spoolbuddyApi;
     }
+    let view: ReturnType<typeof renderPage>;
     const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
 
     it('saves the weight once after several taps', async () => {
@@ -424,6 +425,40 @@ describe('SpoolBuddySettingsPage', () => {
       expect(screen.getByText('250 g')).toBeDefined();
       expect(button('More weight').disabled).toBe(true);
       await waitFor(() => expect(api.updateScanStartWeight).toHaveBeenCalledWith('sb-test-001', 250));
+    });
+
+    it('clears the Saved notice timer when the page closes', async () => {
+      await openScaleTab(20);
+      const set = vi.spyOn(globalThis, 'setTimeout');
+      const clear = vi.spyOn(globalThis, 'clearTimeout');
+      fireEvent.click(button('More weight'));
+      expect(await screen.findByText('Saved')).toBeDefined();
+      const notice = set.mock.results[set.mock.calls.findIndex(([, ms]) => ms === 1500)]?.value;
+      expect(notice).toBeDefined();
+
+      view.unmount();
+      expect(clear).toHaveBeenCalledWith(notice);
+      set.mockRestore();
+      clear.mockRestore();
+    });
+
+    it('shows nothing for a save that ends after the page closed', async () => {
+      const api = await openScaleTab(20);
+      let finish: (v: { status: string; scan_start_weight: number }) => void = () => {};
+      vi.mocked(api.updateScanStartWeight).mockImplementationOnce(
+        () => new Promise(resolve => { finish = resolve; })
+      );
+      fireEvent.click(button('More weight'));
+      await waitFor(() => expect(api.updateScanStartWeight).toHaveBeenCalledWith('sb-test-001', 25));
+
+      view.unmount();
+      const set = vi.spyOn(globalThis, 'setTimeout');
+      await act(async () => {
+        finish({ status: 'ok', scan_start_weight: 25 });
+        await new Promise(resolve => setImmediate(resolve));
+      });
+      expect(set.mock.calls.some(([, ms]) => ms === 1500 || ms === 5000)).toBe(false);
+      set.mockRestore();
     });
 
     it('goes back to the saved weight when saving fails', async () => {

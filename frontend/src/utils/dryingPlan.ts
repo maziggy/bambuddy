@@ -5,6 +5,7 @@
 // auto-drying uses. Nothing here recomputes it.
 
 import { parseUTCDate } from './date';
+import { formatDecimal } from './number';
 
 /**
  * A spool dried within this many days is flagged in the drying popover. A week
@@ -26,7 +27,7 @@ export function isDriedRecently(lastDriedAt: string | null | undefined, now: Dat
 export function formatDryingDetails(temp: number | null | undefined, hours: number | null | undefined): string {
   const parts: string[] = [];
   if (temp != null) parts.push(`${temp}°C`);
-  if (hours != null) parts.push(`${Number(hours.toFixed(1))}h`);
+  if (hours != null) parts.push(`${formatDecimal(hours, 1)}h`);
   return parts.join(' · ');
 }
 

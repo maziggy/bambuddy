@@ -25,9 +25,11 @@ services:
       dockerfile: Dockerfile.test
       target: frontend-test
     container_name: bambuddy-frontend-test
+    # One frontend test reads the HMS catalog.
     volumes:
       - ./frontend/src:/app/frontend/src:ro
       - ./frontend/tests:/app/frontend/tests:ro
+      - ./backend/app/data:/app/backend/app/data:ro
 
   # Integration test - full application
   integration:

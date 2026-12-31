@@ -1,5 +1,6 @@
 // HMS Error Modal. Descriptions come from the backend (HMSError.description),
-// which resolves them from the catalogue generated out of Bambu Studio (#2728).
+// which resolves them from the catalogue generated out of Bambu Studio (#2728),
+// always in English; utils/hmsTexts puts them into the page's language (#4176).
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -7,6 +8,7 @@ import { X, AlertTriangle, AlertCircle, Info, ExternalLink, Loader2, Trash2 } fr
 import type { HMSError, Permission } from '../api/client';
 import { api } from '../api/client';
 import { useToast } from '../contexts/ToastContext';
+import { useHmsTexts } from '../utils/hmsTexts';
 
 interface HMSErrorModalProps {
   printerName: string;
@@ -119,6 +121,7 @@ function getHMSHomeUrl(): string {
 
 export function HMSErrorModal({ printerName, errors, onClose, printerId, hasPermission, runoutGuidance }: HMSErrorModalProps) {
   const { t } = useTranslation();
+  const hmsText = useHmsTexts();
   const { showToast } = useToast();
   const queryClient = useQueryClient();
 
@@ -208,7 +211,7 @@ export function HMSErrorModal({ printerName, errors, onClose, printerId, hasPerm
                 // print, name the slot the firmware now expects rather than the
                 // misleading generic "insert into the same slot" text.
                 // An actionable fault can count without text; it still gets a line.
-                let description = error.description || t('hmsErrors.unknownCode');
+                let description = error.description ? hmsText(error.description) : t('hmsErrors.unknownCode');
                 // The text and remedy are Bambuddy's, not Bambu's — their text says
                 // "update Studio or Handy", which is no help to someone printing
                 // from Bambuddy. Same override shape as the runout guidance below.
@@ -315,7 +318,7 @@ export function HMSErrorModal({ printerName, errors, onClose, printerId, hasPerm
                           <span className="font-mono text-bambu-gray">[{getDisplayCode(error)}]</span>
                           <span className="text-bambu-gray">{t(getSeverityInfo(error.severity).labelKey)}</span>
                         </div>
-                        {error.description && <p className="mt-0.5 text-bambu-gray">{error.description}</p>}
+                        {error.description && <p className="mt-0.5 text-bambu-gray">{hmsText(error.description)}</p>}
                       </li>
                     ))}
                   </ul>

@@ -127,7 +127,9 @@ Example:
 3. If Bambu Studio has updated its HMS files since the last release, run
    `python scripts/generate_hms_catalog.py /path/to/BambuStudio` and review the
    diff of `backend/app/data/hms_catalog.json` (added codes, changed texts, codes
-   that lost their text)
+   that lost their text) and of the translations in `frontend/src/data/hms/`. The
+   script prints the entries of `corrections/<language>.json` that no longer match
+   an English text
 4. Create a PR with these changes
 5. After merge, tag the release:
    ```bash

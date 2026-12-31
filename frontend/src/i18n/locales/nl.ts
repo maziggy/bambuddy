@@ -6748,6 +6748,11 @@ export default {
       outOfStock: "niet op voorraad",
       connectHint: "Koppel 3D Filament Profiles in Instellingen > Filament om spoelen op barcode op te zoeken.",
       linkSaveFailed: "De spoel is opgeslagen, maar de koppeling met 3D Filament Profiles niet.",
+      alsoApply: "Ook toepassen op overeenkomende spoelen",
+      alsoApplyHint: "Kopieert merk, materiaal, subtype, kleur en koppeling, en de preset als een spoel er geen heeft. Gewicht, notitie, categorie en locatie blijven gelijk.",
+      alsoApplyHintSpoolman: "Stelt de koppeling in, en de preset als een spoel er geen heeft. Al het andere blijft gelijk.",
+      alsoApplyFailed: "Deze spoel is opgeslagen, maar niet alle overeenkomende spoelen zijn bijgewerkt. Sla opnieuw op om het nog eens te proberen.",
+      alsoApplyLinkFailed: "De overeenkomende spoelen zijn bijgewerkt, maar de koppeling met 3D Filament Profiles is niet opgeslagen voor {{spools}}. Sla opnieuw op om het nog eens te proberen.",
       errors: {
         disconnected: "3D Filament Profiles accepteert de verbinding niet meer. Maak opnieuw verbinding in Instellingen.",
         noAccess: "Je 3D Filament Profiles-abonnement bevat dit niet.",

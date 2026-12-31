@@ -111,6 +111,12 @@ class TestMapSpoolmanSpool:
         assert result["weight_used_baseline"] == pytest.approx(0.0)
         assert result["data_origin"] == "spoolman"
 
+    def test_filament_id_is_passed_on(self):
+        """Spools that share a Spoolman filament are one product (#4101)."""
+        spool = {**MINIMAL_SPOOL, "filament": {**MINIMAL_SPOOL["filament"], "id": 7}}
+        assert _map_spoolman_spool(spool)["spoolman_filament_id"] == 7
+        assert _map_spoolman_spool(MINIMAL_SPOOL)["spoolman_filament_id"] is None
+
     def test_article_number_maps_to_material_number(self):
         """Spoolman's filament.article_number is the material number (#2870)."""
         spool = {**MINIMAL_SPOOL, "filament": {**MINIMAL_SPOOL["filament"], "article_number": "15"}}

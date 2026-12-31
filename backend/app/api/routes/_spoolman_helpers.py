@@ -71,6 +71,9 @@ class MappedSpoolFields(TypedDict):
     material_number: str | None
     storage_location: str | None
     location_id: int | None
+    # The filament the spool belongs to in Spoolman: spools that share it are
+    # one product (#4101).
+    spoolman_filament_id: int | None
     k_profiles: list[Any]
 
 
@@ -628,5 +631,6 @@ def _map_spoolman_spool(spool: dict) -> MappedSpoolFields:
         "material_number": ((filament.get("article_number") or "").strip() or None),
         "storage_location": spool.get("location") or None,
         "location_id": None,
+        "spoolman_filament_id": _safe_int(filament.get("id"), 0) or None,
         "k_profiles": [],
     }

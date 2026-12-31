@@ -106,6 +106,28 @@ class TestSpoolmanBulkUpdate:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    async def test_preset_only_update_keeps_a_shared_filament_without_a_colour(
+        self, async_client: AsyncClient, spoolman_settings, mock_spoolman_client
+    ):
+        """A multi-colour filament has no color_hex; writing a preset must not
+        move its spool to a new grey filament (#4101)."""
+        filament = {**SAMPLE_SPOOLMAN_SPOOL["filament"], "color_hex": None, "multi_color_hexes": "FF0000,0000FF"}
+        spool = {**SAMPLE_SPOOLMAN_SPOOL, "filament": filament}
+        mock_spoolman_client.get_spool.return_value = spool
+        mock_spoolman_client.is_filament_shared.return_value = True
+
+        resp = await async_client.post(
+            "/api/v1/spoolman/inventory/spools/bulk-update",
+            json={"ids": [42], "update": {"slicer_filament": "GFL99", "slicer_filament_name": "Generic PLA"}},
+        )
+
+        assert resp.json() == {"updated": 1, "errors": []}
+        mock_spoolman_client.find_or_create_filament.assert_not_awaited()
+        mock_spoolman_client.patch_filament.assert_not_awaited()
+        assert mock_spoolman_client.update_spool_full.await_args.kwargs["filament_id"] == 7
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     async def test_collects_per_spool_errors_without_aborting_batch(
         self, async_client: AsyncClient, spoolman_settings, mock_spoolman_client
     ):

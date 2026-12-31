@@ -6690,6 +6690,11 @@ export default {
       outOfStock: "en rupture",
       connectHint: "Connectez 3D Filament Profiles dans Paramètres > Filament pour rechercher des bobines par code-barres.",
       linkSaveFailed: "La bobine a été enregistrée, mais pas son lien avec 3D Filament Profiles.",
+      alsoApply: "Appliquer aussi aux bobines correspondantes",
+      alsoApplyHint: "Copie la marque, le matériau, le sous-type, la couleur et le lien, ainsi que le profil si la bobine n'en a pas. Le poids, la note, la catégorie et l'emplacement ne changent pas.",
+      alsoApplyHintSpoolman: "Définit le lien, ainsi que le profil si la bobine n'en a pas. Le reste ne change pas.",
+      alsoApplyFailed: "Cette bobine a été enregistrée, mais toutes les bobines correspondantes n'ont pas été mises à jour. Enregistrez à nouveau pour réessayer.",
+      alsoApplyLinkFailed: "Les bobines correspondantes ont été mises à jour, mais le lien 3D Filament Profiles n'a pas été enregistré pour {{spools}}. Enregistrez à nouveau pour réessayer.",
       errors: {
         disconnected: "3D Filament Profiles n'accepte plus la connexion. Reconnectez-vous dans les Paramètres.",
         noAccess: "Votre offre 3D Filament Profiles n'inclut pas cela.",

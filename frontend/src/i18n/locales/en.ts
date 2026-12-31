@@ -6752,6 +6752,11 @@ export default {
       outOfStock: "out of stock",
       connectHint: "Connect 3D Filament Profiles in Settings > Filament to look up spools by barcode.",
       linkSaveFailed: "The spool was saved, but its 3D Filament Profiles link was not.",
+      alsoApply: "Also apply to matching spools",
+      alsoApplyHint: "Copies the brand, material, subtype, color and link, and the preset where a spool has none. Weight, note, category and location stay as they are.",
+      alsoApplyHintSpoolman: "Sets the link, and the preset where a spool has none. Everything else stays as it is.",
+      alsoApplyFailed: "This spool was saved, but not every matching spool was updated. Save again to retry.",
+      alsoApplyLinkFailed: "The matching spools were updated, but the 3D Filament Profiles link was not saved for {{spools}}. Save again to retry.",
       errors: {
         disconnected: "3D Filament Profiles no longer accepts the connection. Connect again in Settings.",
         noAccess: "Your 3D Filament Profiles plan does not include this.",

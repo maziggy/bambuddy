@@ -2450,8 +2450,10 @@ export function QueuePage() {
       if (item.target_location) locations.add(item.target_location);
     });
     historyPage?.locations.forEach(location => locations.add(location));
+    // Keep the picked location selectable even when no job on this tab has it
+    if (filterLocation) locations.add(filterLocation);
     return Array.from(locations).sort();
-  }, [printers, queue, isTimeline, activeQueue, historyPage?.locations]);
+  }, [printers, queue, isTimeline, activeQueue, historyPage?.locations, filterLocation]);
 
   // Helper to check if a queue item matches the location filter
   const matchesLocationFilter = useCallback((item: PrintQueueItem): boolean => {

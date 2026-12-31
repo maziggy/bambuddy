@@ -2475,6 +2475,20 @@ export default {
 
   // Settings page
   wled: {
+    spoolSearch: {
+      title: "Markering av spolsökning",
+      description: "När du söker i filamentlagret tänds matchande spolar på WLED-remsan som är konfigurerad på deras lagringsplats. Förinställningarna för skrivarstatus lämnas orörda.",
+      optionsSection: "Markeringsalternativ",
+      enabled: "Aktivera markering av spolsökning",
+      brightness: "Ljusstyrka",
+      color: "Markeringsfärg",
+      spoolColor: "Använd spolens färg",
+      hint: "Ställ in LED-lamporna per lagringsplats under Filament → Förvaring (styrenhetsadress, segment, första lysdiod och antal lysdioder). Om flera matchande spolar delar en plats tänds den i markeringsfärgen.",
+      saved: "Inställningarna för markering sparades",
+      saveError: "Det gick inte att spara inställningarna för markering",
+      loadError: "Det gick inte att läsa in inställningarna för markering.",
+      retry: "Försök igen",
+    },
     connectionSection: 'Anslutning',
     mappingSection: 'Statuskoppling',
     testConnection: 'Testa anslutningen',
@@ -6015,6 +6029,15 @@ errors: {
     moveAria: 'Flytta spole {{id}} till en annan plats',
   },
   locations: {
+    wledHint: "Valfritt: visa denna plats på en WLED-remsa när filamentsökningen hittar spolar här. Lämna webbadressen tom för att inaktivera.",
+    wledSegment: "WLED-segment",
+    wledFirstLed: "Första lysdioden",
+    wledLedCount: "Antal lysdioder",
+    wledRangeHint: "Första lysdioden och antal lysdioder är relativa till WLED-segmentet (0-baserat).",
+    wledInvalid: "Kontrollera WLED-värdena: segment 0–31, första lysdiod 0–1199, lysdioder 1–1200 och första lysdiod + lysdioder högst 1200.",
+    wledTesting: "Testar…",
+    wledTestOk: "Ansluten till WLED{{name}}{{version}}{{leds}}",
+    wledLedsCount: "{{count}} lysdioder totalt",
     title: 'Lagringsplatser',
     subtitle: 'Hantera hyllor, lådor och andra fysiska lagringsplatser för dina rullar',
     add: 'Lägg till plats',

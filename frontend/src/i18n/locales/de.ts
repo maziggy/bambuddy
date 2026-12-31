@@ -2458,6 +2458,20 @@ export default {
 
   // Settings page
   wled: {
+    spoolSearch: {
+      title: "Spulensuche-Hervorhebung",
+      description: "Während Sie den Filamentbestand durchsuchen, leuchten passende Spulen auf dem WLED-Streifen am Lagerort der Spule auf. Presets für den Druckerstatus bleiben unberührt.",
+      optionsSection: "Hervorhebungsoptionen",
+      enabled: "Hervorhebung der Spulensuche aktivieren",
+      brightness: "Helligkeit",
+      color: "Hervorhebungsfarbe",
+      spoolColor: "Spulenfarbe verwenden",
+      hint: "Richten Sie die LEDs pro Lagerort unter Filament → Lager ein (Controller-URL, Segment, erste LED und Anzahl der LEDs). Teilen sich mehrere passende Spulen einen Lagerort, leuchtet er in der Hervorhebungsfarbe.",
+      saved: "Spulensuche-Einstellungen gespeichert",
+      saveError: "Spulensuche-Einstellungen konnten nicht gespeichert werden",
+      loadError: "Spulensuche-Einstellungen konnten nicht geladen werden.",
+      retry: "Erneut versuchen",
+    },
     connectionSection: 'Verbindung', mappingSection: 'Statuszuordnung', testConnection: 'Verbindung testen', notTested: 'Nicht getestet', connected: 'Mit WLED verbunden{{name}}{{version}}', notReachable: 'WLED ist nicht erreichbar.', testPreset: 'Testen', presetTested: 'Preset aktiviert', presetTestFailed: 'Preset konnte nicht aktiviert werden', mappingSummary: 'Konfigurierte Zustände: {{configured}} · Deaktivierte Zustände: {{disabled}}',
     title: 'WLED', description: 'Farben, Effekte und Presets werden direkt in WLED verwaltet. Bambuddy ordnet Druckerzustände lediglich vorhandenen Presets zu.',
     printer: 'Drucker', enabled: 'WLED-Integration aktivieren', baseUrl: 'WLED-URL', loadPresets: 'Presets laden', online: '{{count}} Presets geladen', offlineHint: 'WLED ist nicht erreichbar. Gespeicherte Preset-IDs bleiben erhalten.', noPrinters: 'Keine Drucker konfiguriert.', noPreset: 'Deaktiviert – kein Preset', savedUnavailable: 'Gespeichertes Preset {{id}} – derzeit nicht verfügbar', finishedTimeout: 'Finished-Timeout (Sekunden)', finishedTimeoutHint: 'Danach vom Finished-Preset zum Idle-Preset wechseln. 0 deaktiviert den Timeout.', saved: 'WLED-Einstellungen gespeichert', saveError: 'WLED-Einstellungen konnten nicht gespeichert werden',
@@ -5948,6 +5962,15 @@ export default {
     moveAria: 'Spule {{id}} an einen anderen Lagerort verschieben',
   },
   locations: {
+    wledHint: "Optional: diesen Lagerort auf einem WLED-Streifen anzeigen, während die Filamentsuche Spulen hier findet. Lassen Sie die URL leer, um die Anzeige zu deaktivieren.",
+    wledSegment: "WLED-Segment",
+    wledFirstLed: "Erste LED",
+    wledLedCount: "Anzahl der LEDs",
+    wledRangeHint: "Erste LED und Anzahl der LEDs beziehen sich auf das WLED-Segment (0-basiert).",
+    wledInvalid: "Prüfen Sie die WLED-Werte: Segment 0–31, erste LED 0–1199, LEDs 1–1200 und erste LED + LEDs höchstens 1200.",
+    wledTesting: "Wird getestet…",
+    wledTestOk: "Mit WLED verbunden{{name}}{{version}}{{leds}}",
+    wledLedsCount: "{{count}} LEDs insgesamt",
     title: 'Lagerorte',
     subtitle: 'Regale, Schubladen und andere physische Lagerplätze für Spulen verwalten',
     add: 'Lagerort hinzufügen',

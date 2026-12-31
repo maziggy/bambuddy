@@ -71,6 +71,31 @@ class TestSettingsAPI:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    async def test_reset_resets_wled_spool_search(self, async_client: AsyncClient):
+        from backend.app.schemas.wled_spool_search import WLEDSpoolSearchConfig
+        from backend.app.services.wled_spool_search import wled_spool_search_manager
+
+        saved = await async_client.put(
+            "/api/v1/inventory/wled-search/config",
+            json={"enabled": True, "brightness": 60, "color": "#FF0000", "spool_color": True},
+        )
+        assert saved.status_code == 200
+        assert wled_spool_search_manager.config.enabled is True
+
+        reset = await async_client.post("/api/v1/settings/reset")
+        assert reset.status_code == 200
+        assert wled_spool_search_manager.config == WLEDSpoolSearchConfig()
+
+        config = await async_client.get("/api/v1/inventory/wled-search/config")
+        assert config.json() == {
+            "enabled": False,
+            "brightness": 100,
+            "color": "#00E676",
+            "spool_color": False,
+        }
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     async def test_unset_temp_alarm_reads_back_as_null(self, async_client: AsyncClient, db_session):
         """#2905: ams_temp_alarm is nullable, and settings storage stringifies
         None to the literal "None".

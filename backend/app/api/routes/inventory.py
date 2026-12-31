@@ -80,6 +80,7 @@ from backend.app.schemas.supplier import (
     SupplierStats,
     SupplierUpdate,
 )
+from backend.app.schemas.wled_spool_search import LocationWLEDConfig
 from backend.app.services import filament_profile_default as profile_defaults
 from backend.app.services.ams_assignment_lock import get_ams_assignment_lock
 from backend.app.services.location_service import (
@@ -811,6 +812,12 @@ async def _spool_counts_for_locations(
 
 
 def _location_to_response(location: Location, spool_count: int, path: str | None = None) -> LocationResponse:
+    wled_config = None
+    if location.wled_config:
+        try:
+            wled_config = LocationWLEDConfig.model_validate(location.wled_config)
+        except ValueError:
+            wled_config = None
     return LocationResponse(
         id=location.id,
         name=location.name,
@@ -818,6 +825,7 @@ def _location_to_response(location: Location, spool_count: int, path: str | None
         max_spools=location.max_spools,
         parent_id=location.parent_id,
         path=path or location.name,
+        wled_config=wled_config,
         spool_count=spool_count,
         created_at=location.created_at,
         updated_at=location.updated_at,
@@ -919,7 +927,12 @@ async def create_location(
         raise HTTPException(status_code=409, detail=DUPLICATE_LOCATION_NAME)
     if data.parent_id is not None and await get_location_by_id(db, data.parent_id) is None:
         raise HTTPException(status_code=404, detail="Parent location not found")
-    location = Location(identifier=data.identifier, max_spools=data.max_spools, parent_id=data.parent_id)
+    location = Location(
+        identifier=data.identifier,
+        max_spools=data.max_spools,
+        parent_id=data.parent_id,
+        wled_config=data.wled_config.model_dump() if data.wled_config else None,
+    )
     assign_location_name(location, data.name)
     db.add(location)
     if data.parent_id is not None:
@@ -952,6 +965,9 @@ async def update_location(
         location.identifier = data.identifier or None
     if "max_spools" in data.model_fields_set:
         location.max_spools = data.max_spools
+    if "wled_config" in data.model_fields_set:
+        # Omitted keeps the stored WLED settings; an explicit null clears them.
+        location.wled_config = data.wled_config.model_dump() if data.wled_config else None
 
     locations = await all_locations(db)
     renamed = data.name is not None and data.name != old_name

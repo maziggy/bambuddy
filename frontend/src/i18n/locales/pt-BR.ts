@@ -2457,6 +2457,20 @@ export default {
 
   // Settings page
   wled: {
+    spoolSearch: {
+      title: "Destaque da busca de carretéis",
+      description: "Enquanto você pesquisa no inventário de filamentos, os carretéis correspondentes acendem na fita WLED configurada em sua localização de armazenamento. As predefinições de status da impressora permanecem intactas.",
+      optionsSection: "Opções de destaque",
+      enabled: "Ativar destaque da busca de carretéis",
+      brightness: "Brilho",
+      color: "Cor do destaque",
+      spoolColor: "Usar cor do carretel",
+      hint: "Configure os LEDs por localização em Inventário → Armazenamento (URL do controlador, segmento, primeiro LED e número de LEDs). Quando vários carretéis correspondentes compartilham uma localização, ela acende na cor de destaque.",
+      saved: "Configurações de destaque salvas",
+      saveError: "Não foi possível salvar as configurações de destaque",
+      loadError: "Não foi possível carregar as configurações de destaque.",
+      retry: "Tentar novamente",
+    },
     connectionSection: 'Conexão', mappingSection: 'Mapeamento de status', testConnection: 'Testar conexão', notTested: 'Não testado', connected: 'Conectado ao WLED{{name}}{{version}}', notReachable: 'Não foi possível conectar ao WLED.', testPreset: 'Testar', presetTested: 'Predefinição ativada', presetTestFailed: 'Não foi possível ativar a predefinição', mappingSummary: 'Estados configurados: {{configured}} · Estados desativados: {{disabled}}',
     title: 'WLED', description: 'Cores, efeitos e predefinições são gerenciados diretamente no WLED. O Bambuddy apenas associa estados da impressora a predefinições existentes.',
     printer: 'Impressora', enabled: 'Ativar integração WLED', baseUrl: 'URL do WLED', loadPresets: 'Carregar predefinições', online: '{{count}} predefinições carregadas', offlineHint: 'WLED indisponível. Os IDs salvos serão mantidos.', noPrinters: 'Nenhuma impressora configurada.', noPreset: 'Desativado — sem predefinição', savedUnavailable: 'Predefinição {{id}} salva — indisponível', finishedTimeout: 'Tempo após conclusão (segundos)', finishedTimeoutHint: 'Depois muda da predefinição Concluída para Ociosa. 0 desativa.', saved: 'Configurações WLED salvas', saveError: 'Não foi possível salvar as configurações WLED',
@@ -5935,6 +5949,15 @@ export default {
     moveAria: 'Mover o carretel {{id}} para outro local',
   },
   locations: {
+    wledHint: "Opcional: mostrar esta localização em uma fita WLED quando a busca de filamentos encontrar carretéis aqui. Deixe a URL vazia para desativar.",
+    wledSegment: "Segmento WLED",
+    wledFirstLed: "Primeiro LED",
+    wledLedCount: "Número de LEDs",
+    wledRangeHint: "O primeiro LED e o número de LEDs são relativos ao segmento WLED (base 0).",
+    wledInvalid: "Verifique os valores WLED: segmento 0–31, primeiro LED 0–1199, LEDs 1–1200 e primeiro LED + LEDs no máximo 1200.",
+    wledTesting: "Testando…",
+    wledTestOk: "Conectado ao WLED{{name}}{{version}}{{leds}}",
+    wledLedsCount: "{{count}} LEDs no total",
     title: 'Locais de armazenamento',
     subtitle: 'Gerencie prateleiras, gavetas e outros locais físicos para bobinas',
     add: 'Adicionar local',

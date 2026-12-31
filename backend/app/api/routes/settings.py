@@ -740,8 +740,10 @@ async def reset_settings(
     await db.commit()
     camera_light.invalidate_settings()
     from backend.app.services.wled import wled_manager
+    from backend.app.services.wled_spool_search import wled_spool_search_manager
 
     wled_manager.require_plate_clear = False
+    wled_spool_search_manager.reset()
 
     return DEFAULT_SETTINGS
 

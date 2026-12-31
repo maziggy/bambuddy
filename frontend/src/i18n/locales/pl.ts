@@ -2484,6 +2484,20 @@ export default {
 
   // Settings page
   wled: {
+    spoolSearch: {
+      title: "Podświetlanie wyszukiwania szpul",
+      description: "Podczas wyszukiwania w inwentarzu filamentów pasujące szpule podświetlają się na taśmie WLED skonfigurowanej dla ich lokalizacji. Presety stanu drukarki pozostają nienaruszone.",
+      optionsSection: "Opcje podświetlania",
+      enabled: "Włącz podświetlanie wyszukiwania szpul",
+      brightness: "Jasność",
+      color: "Kolor podświetlenia",
+      spoolColor: "Użyj koloru szpuli",
+      hint: "Skonfiguruj diody LED dla każdej lokalizacji w Filament → Przechowywanie (adres kontrolera, segment, pierwsza dioda LED i liczba diod). Gdy kilka pasujących szpul dzieli jedną lokalizację, podświetla się ona kolorem wyróżnienia.",
+      saved: "Zapisano ustawienia podświetlania",
+      saveError: "Nie udało się zapisać ustawień podświetlania",
+      loadError: "Nie udało się wczytać ustawień podświetlania.",
+      retry: "Spróbuj ponownie",
+    },
     connectionSection: 'Połączenie', mappingSection: 'Przypisanie stanów', testConnection: 'Testuj połączenie', notTested: 'Nie testowano', connected: 'Połączono z WLED{{name}}{{version}}', notReachable: 'Nie można połączyć się z WLED.', testPreset: 'Testuj', presetTested: 'Preset aktywowany', presetTestFailed: 'Nie udało się aktywować presetu', mappingSummary: 'Skonfigurowane stany: {{configured}} · Wyłączone stany: {{disabled}}',
     title: 'WLED', description: 'Kolory, efekty i presety są zarządzane bezpośrednio w WLED. Bambuddy jedynie przypisuje stany drukarki do istniejących presetów.',
     printer: 'Drukarka', enabled: 'Włącz integrację WLED', baseUrl: 'Adres URL WLED', loadPresets: 'Wczytaj presety', online: 'Wczytano presety: {{count}}', offlineHint: 'WLED jest niedostępny. Zapisane identyfikatory presetów zostają zachowane.', noPrinters: 'Brak skonfigurowanych drukarek.', noPreset: 'Wyłączone — brak presetu', savedUnavailable: 'Zapisany preset {{id}} — obecnie niedostępny', finishedTimeout: 'Czas po zakończeniu (sekundy)', finishedTimeoutHint: 'Po tym czasie przełącz z presetu Zakończono na preset Bezczynna. 0 wyłącza tę funkcję.', saved: 'Zapisano ustawienia WLED', saveError: 'Nie udało się zapisać ustawień WLED',
@@ -5991,6 +6005,15 @@ export default {
     moveAria: 'Przenieś szpulę {{id}} do innej lokalizacji',
   },
   locations: {
+    wledHint: "Opcjonalnie: pokazuj tę lokalizację na taśmie WLED, gdy wyszukiwanie filamentów znajdzie tu szpule. Pozostaw adres URL pusty, aby wyłączyć.",
+    wledSegment: "Segment WLED",
+    wledFirstLed: "Pierwsza dioda LED",
+    wledLedCount: "Liczba diod LED",
+    wledRangeHint: "Pierwsza dioda LED i liczba diod odnoszą się do segmentu WLED (od 0).",
+    wledInvalid: "Sprawdź wartości WLED: segment 0–31, pierwsza dioda LED 0–1199, diody 1–1200 oraz pierwsza dioda + diody maksymalnie 1200.",
+    wledTesting: "Testowanie…",
+    wledTestOk: "Połączono z WLED{{name}}{{version}}{{leds}}",
+    wledLedsCount: "Łącznie {{count}} LED",
     title: 'Miejsca przechowywania',
     subtitle: 'Zarządzaj półkami, szufladami i innymi fizycznymi miejscami przechowywania szpul',
     add: 'Dodaj lokalizację',

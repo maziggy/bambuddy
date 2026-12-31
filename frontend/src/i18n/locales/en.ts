@@ -2478,6 +2478,20 @@ export default {
 
   // Settings page
   wled: {
+    spoolSearch: {
+      title: "Spool search highlighting",
+      description: "While you search the filament inventory, matching spools light up on the WLED strip configured on their storage location. Printer status presets stay untouched.",
+      optionsSection: "Highlight options",
+      enabled: "Enable spool search highlighting",
+      brightness: "Brightness",
+      color: "Highlight colour",
+      spoolColor: "Use spool colour",
+      hint: "Set up the LEDs per storage location under Filament → Storage (controller URL, segment, first LED and number of LEDs). When several matching spools share a location, it lights in the highlight colour.",
+      saved: "Spool search settings saved",
+      saveError: "Could not save spool search settings",
+      loadError: "Could not load spool search settings.",
+      retry: "Try again",
+    },
     connectionSection: 'Connection', mappingSection: 'Status mapping', testConnection: 'Test connection', notTested: 'Not tested', connected: 'Connected to WLED{{name}}{{version}}', notReachable: 'Unable to connect to WLED.', testPreset: 'Test', presetTested: 'Preset activated', presetTestFailed: 'Could not activate preset', mappingSummary: 'Configured states: {{configured}} · Disabled states: {{disabled}}',
     title: 'WLED', description: 'Colours, effects and presets are managed directly in WLED. Bambuddy only maps printer states to existing presets.',
     printer: 'Printer', enabled: 'Enable WLED integration', baseUrl: 'WLED URL', loadPresets: 'Load presets', online: '{{count}} presets loaded', offlineHint: 'WLED is unavailable. Saved preset IDs are kept.', noPrinters: 'No printers configured.', noPreset: 'Disabled — no preset', savedUnavailable: 'Saved preset {{id}} — currently unavailable', finishedTimeout: 'Finished timeout (seconds)', finishedTimeoutHint: 'After this time, switch from Finished to the Idle preset. Set 0 to disable.', saved: 'WLED settings saved', saveError: 'Could not save WLED settings',
@@ -5986,6 +6000,15 @@ export default {
     moveAria: 'Move spool {{id}} to another location',
   },
   locations: {
+    wledHint: "Optional: show this location on a WLED strip while the Filament search finds spools here. Leave the URL empty to disable.",
+    wledSegment: "WLED segment",
+    wledFirstLed: "First LED",
+    wledLedCount: "Number of LEDs",
+    wledRangeHint: "First LED and number of LEDs are relative to the WLED segment (0-based).",
+    wledInvalid: "Check the WLED values: segment 0–31, first LED 0–1199, LEDs 1–1200, and first LED + LEDs at most 1200.",
+    wledTesting: "Testing…",
+    wledTestOk: "Connected to WLED{{name}}{{version}}{{leds}}",
+    wledLedsCount: "{{count}} LEDs",
     title: 'Storage Locations',
     subtitle: 'Manage shelves, drawers, and other physical storage spots for your spools',
     add: 'Add Location',

@@ -2457,6 +2457,20 @@ export default {
 
   // Settings page
   wled: {
+    spoolSearch: {
+      title: "スプール検索のハイライト",
+      description: "フィラメント在庫を検索すると、一致したスプールが保管場所に設定されたWLEDストリップで点灯します。プリンター状態のプリセットは変更されません。",
+      optionsSection: "ハイライト設定",
+      enabled: "スプール検索のハイライトを有効にする",
+      brightness: "明るさ",
+      color: "ハイライト色",
+      spoolColor: "スプールの色を使用",
+      hint: "LEDは フィラメント → 保管 の各保管場所で設定します（コントローラーURL、セグメント、開始LED、LED数）。複数の一致するスプールが同じ保管場所を共有する場合は、ハイライト色で点灯します。",
+      saved: "スプール検索の設定を保存しました",
+      saveError: "スプール検索の設定を保存できませんでした",
+      loadError: "スプール検索の設定を読み込めませんでした。",
+      retry: "再試行",
+    },
     connectionSection: '接続', mappingSection: 'ステータスマッピング', testConnection: '接続をテスト', notTested: '未テスト', connected: 'WLED に接続済み{{name}}{{version}}', notReachable: 'WLED に接続できません。', testPreset: 'テスト', presetTested: 'プリセットを有効化しました', presetTestFailed: 'プリセットを有効化できませんでした', mappingSummary: '設定済みの状態: {{configured}}・無効な状態: {{disabled}}',
     title: 'WLED', description: '色、エフェクト、プリセットはWLEDで直接管理します。Bambuddyはプリンターの状態を既存のプリセットに割り当てるだけです。',
     printer: 'プリンター', enabled: 'WLED連携を有効化', baseUrl: 'WLEDのアドレス', loadPresets: 'プリセットを読み込む', online: '{{count}}件のプリセットを読み込みました', offlineHint: 'WLEDに接続できません。保存済みのプリセットIDは保持されます。', noPrinters: 'プリンターが設定されていません。', noPreset: '無効 — プリセットなし', savedUnavailable: '保存済みプリセット {{id}} — 現在利用不可', finishedTimeout: '完了タイムアウト（秒）', finishedTimeoutHint: 'この時間後に完了から待機プリセットへ切り替えます。0で無効です。', saved: 'WLED設定を保存しました', saveError: 'WLED設定を保存できませんでした',
@@ -5948,6 +5962,15 @@ export default {
     moveAria: 'スプール{{id}}を別の保管場所へ移動',
   },
   locations: {
+    wledHint: "任意: フィラメント検索でこの保管場所のスプールが見つかったとき、WLEDストリップに表示します。無効にするにはURLを空のままにします。",
+    wledSegment: "WLEDセグメント",
+    wledFirstLed: "開始LED",
+    wledLedCount: "LED数",
+    wledRangeHint: "開始LEDとLED数はWLEDセグメント内の位置です（0始まり）。",
+    wledInvalid: "WLEDの値を確認してください: セグメント 0–31、開始LED 0–1199、LED数 1–1200、開始LED + LED数は最大1200です。",
+    wledTesting: "テスト中…",
+    wledTestOk: "WLEDに接続しました{{name}}{{version}}{{leds}}",
+    wledLedsCount: "合計 {{count}} LED",
     title: '保管場所',
     subtitle: '棚・引き出しなど、スプールの物理的な保管場所を管理',
     add: '場所を追加',

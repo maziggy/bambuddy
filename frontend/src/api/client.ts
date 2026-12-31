@@ -514,6 +514,40 @@ export interface WLEDConnectionInfo {
   version: string | null;
 }
 
+export interface LocationWLEDConfig {
+  url: string;
+  segment: number;
+  first_led: number;
+  led_count: number;
+}
+
+export interface WLEDSpoolSearchConfig {
+  enabled: boolean;
+  brightness: number;
+  color: string;
+  spool_color: boolean;
+}
+
+export interface WLEDSpoolHighlightItem {
+  id: number;
+  location_id: number | null;
+  rgba: string | null;
+}
+
+export interface WLEDSpoolHighlightResponse {
+  active: boolean;
+  matched_spools: number;
+  located_spools: number;
+  locations: Array<{ location_id: number; name: string; count: number }>;
+}
+
+export interface WLEDSpoolConnectionInfo {
+  name: string | null;
+  version: string | null;
+  leds: number | null;
+  max_segments: number | null;
+}
+
 export interface Printer {
   id: number;
   name: string;
@@ -2256,6 +2290,8 @@ export interface StorageLocation {
   parent_id: number | null;
   /** "Garage / Rack 1 / Shelf 2"; the name alone for a top-level location. */
   path: string;
+  /** Optional WLED strip settings for the filament-search highlight. */
+  wled_config?: LocationWLEDConfig | null;
   spool_count: number;
   created_at: string;
   updated_at: string;
@@ -6197,6 +6233,23 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ base_url: baseUrl, preset_id: presetId }),
     }),
+  getWledSpoolSearchConfig: () =>
+    request<WLEDSpoolSearchConfig>('/inventory/wled-search/config'),
+  updateWledSpoolSearchConfig: (data: WLEDSpoolSearchConfig) =>
+    request<WLEDSpoolSearchConfig>('/inventory/wled-search/config', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+  testWledSpoolConnection: (url: string) =>
+    request<WLEDSpoolConnectionInfo>('/inventory/wled-search/test-connection', {
+      method: 'POST',
+      body: JSON.stringify({ url }),
+    }),
+  highlightWledSpools: (spools: WLEDSpoolHighlightItem[]) =>
+    request<WLEDSpoolHighlightResponse>('/inventory/wled-search/highlight', {
+      method: 'POST',
+      body: JSON.stringify({ spools }),
+    }),
   deletePrinter: (id: number, deleteArchives: boolean = true) =>
     request<{ status: string; archives_deleted: boolean }>(
       `/printers/${id}?delete_archives=${deleteArchives}`,
@@ -8383,9 +8436,9 @@ export const api = {
   },
   getLocations: () =>
     request<StorageLocation[]>('/inventory/locations'),
-  createLocation: (data: { name: string; identifier?: string | null; max_spools?: number | null; parent_id?: number | null }) =>
+  createLocation: (data: { name: string; identifier?: string | null; max_spools?: number | null; parent_id?: number | null; wled_config?: LocationWLEDConfig | null }) =>
     request<StorageLocation>('/inventory/locations', { method: 'POST', body: JSON.stringify(data) }),
-  updateLocation: (id: number, data: { name?: string; identifier?: string | null; max_spools?: number | null; parent_id?: number | null }) =>
+  updateLocation: (id: number, data: { name?: string; identifier?: string | null; max_spools?: number | null; parent_id?: number | null; wled_config?: LocationWLEDConfig | null }) =>
     request<StorageLocation>(`/inventory/locations/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   deleteLocation: (id: number) =>
     request<{ status: string }>(`/inventory/locations/${id}`, { method: 'DELETE' }),

@@ -2484,6 +2484,20 @@ export default {
 
   // Settings page
   wled: {
+    spoolSearch: {
+      title: "Zvýraznění hledání cívek",
+      description: "Při hledání v inventáři filamentů se odpovídající cívky rozsvítí na WLED pásech nakonfigurovaných na jejich umístění. Předvolby stavu tiskárny zůstanou nedotčeny.",
+      optionsSection: "Možnosti zvýraznění",
+      enabled: "Zapnout zvýraznění hledání cívek",
+      brightness: "Jas",
+      color: "Barva zvýraznění",
+      spoolColor: "Použít barvu cívky",
+      hint: "LED nastavte pro každé umístění pod Filament → Uložení (URL řadiče, segment, první LED a počet LED). Když se o umístění dělí více odpovídajících cívek, rozsvítí se barvou zvýraznění.",
+      saved: "Nastavení zvýraznění hledání uloženo",
+      saveError: "Nastavení zvýraznění hledání se nepodařilo uložit",
+      loadError: "Nastavení zvýraznění hledání se nepodařilo načíst.",
+      retry: "Zkusit znovu",
+    },
     connectionSection: 'Připojení', mappingSection: 'Mapování stavů', testConnection: 'Otestovat připojení', notTested: 'Neotestováno', connected: 'Připojeno k WLED{{name}}{{version}}', notReachable: 'Nelze se připojit k WLED.', testPreset: 'Otestovat', presetTested: 'Předvolba aktivována', presetTestFailed: 'Předvolbu se nepodařilo aktivovat', mappingSummary: 'Nastavené stavy: {{configured}} · Vypnuté stavy: {{disabled}}',
     title: 'WLED', description: 'Barvy, efekty a předvolby se spravují přímo ve WLED. Bambuddy pouze mapuje stavy tiskárny na existující předvolby.',
     printer: 'Tiskárna', enabled: 'Zapnout integraci WLED', baseUrl: 'URL WLED', loadPresets: 'Načíst předvolby', online: 'Načtené předvolby: {{count}}', offlineHint: 'WLED není dostupné. Uložená ID předvoleb zůstávají zachována.', noPrinters: 'Nejsou nastaveny žádné tiskárny.', noPreset: 'Vypnuto – bez předvolby', savedUnavailable: 'Uložená předvolba {{id}} – momentálně nedostupná', finishedTimeout: 'Časový limit stavu Dokončeno (sekundy)', finishedTimeoutHint: 'Po uplynutí této doby se přepne z předvolby Dokončeno na Nečinná. Hodnota 0 funkci vypne.', saved: 'Nastavení WLED uloženo', saveError: 'Nastavení WLED se nepodařilo uložit',
@@ -5991,6 +6005,15 @@ export default {
     moveAria: 'Přesunout cívku {{id}} do jiného místa uložení',
   },
   locations: {
+    wledHint: "Volitelné: zobrazit toto umístění na WLED páse, když hledání filamentů najde cívky zde. Pro vypnutí nechte URL prázdnou.",
+    wledSegment: "Segment WLED",
+    wledFirstLed: "První LED",
+    wledLedCount: "Počet LED",
+    wledRangeHint: "První LED a počet LED se vztahují k segmentu WLED (počítáno od nuly).",
+    wledInvalid: "Zkontrolujte hodnoty WLED: segment 0–31, první LED 0–1199, LED 1–1200 a první LED + LED nejvýše 1200.",
+    wledTesting: "Testování…",
+    wledTestOk: "Připojeno k WLED{{name}}{{version}}{{leds}}",
+    wledLedsCount: "Celkem {{count}} LED",
     title: 'Místa uložení',
     subtitle: 'Spravujte police, zásuvky a další fyzická místa pro uložení cívek',
     add: 'Přidat umístění',

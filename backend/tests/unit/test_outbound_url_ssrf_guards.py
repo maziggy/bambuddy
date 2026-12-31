@@ -642,6 +642,7 @@ GUARDED_BODY_URLS = {
     ("OIDCProviderUpdate", "icon_url"),
     ("WLEDPresetListRequest", "base_url"),  # WLEDConfig LAN-service guard
     ("WLEDPresetTestRequest", "base_url"),  # Same validated WLED LAN-service URL
+    ("WLEDSpoolTestConnectionRequest", "url"),  # normalize_wled_spool_url (LAN-service guard)
     # Gitea/Forgejo derive their API base from this and request it with the
     # stored token, so it is a real fetch target — guarded in
     # github_backup._enforce_private_repo, which both POST and PATCH funnel through.

@@ -16,6 +16,7 @@ vi.mock('../../api/client', () => ({
     createLocation: vi.fn(),
     updateLocation: vi.fn(),
     deleteLocation: vi.fn(),
+    testWledSpoolConnection: vi.fn(),
   },
   ApiError: class ApiError extends Error {
     status: number;
@@ -399,5 +400,119 @@ describe('LocationsModal — management only', () => {
     fireEvent.submit(input.closest('form') as HTMLFormElement);
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(api.updateLocation).not.toHaveBeenCalled();
+  });
+
+  it('loads the WLED settings of a location and saves changes', async () => {
+    const withWled = {
+      ...over[0],
+      wled_config: { url: 'http://wled.local', segment: 2, first_led: 10, led_count: 5 },
+    };
+    vi.mocked(api.updateLocation).mockResolvedValue(withWled);
+    const user = userEvent.setup();
+    renderEditing(withWled);
+
+    expect(screen.getByLabelText('WLED URL')).toHaveValue('http://wled.local');
+    expect(screen.getByLabelText('WLED segment')).toHaveValue(2);
+    expect(screen.getByLabelText('First LED')).toHaveValue(10);
+    expect(screen.getByLabelText('Number of LEDs')).toHaveValue(5);
+
+    await user.clear(screen.getByLabelText('Number of LEDs'));
+    fireEvent.change(screen.getByLabelText('Number of LEDs'), { target: { value: '12' } });
+    fireEvent.change(screen.getByLabelText('WLED segment'), { target: { value: '3' } });
+    await user.click(screen.getByRole('button', { name: /save|common\.save/i }));
+
+    await waitFor(() => {
+      expect(api.updateLocation).toHaveBeenCalledWith(1, {
+        name: 'Shelf A',
+        max_spools: 2,
+        wled_config: { url: 'http://wled.local', segment: 3, first_led: 10, led_count: 12 },
+      });
+    });
+  });
+
+  it('clears stored WLED settings when the URL is emptied', async () => {
+    const withWled = {
+      ...over[0],
+      wled_config: { url: 'http://wled.local', segment: 0, first_led: 0, led_count: 4 },
+    };
+    const user = userEvent.setup();
+    renderEditing(withWled);
+
+    await user.clear(screen.getByLabelText('WLED URL'));
+    await user.click(screen.getByRole('button', { name: /save|common\.save/i }));
+    await waitFor(() => {
+      expect(api.updateLocation).toHaveBeenCalledWith(1, {
+        name: 'Shelf A',
+        max_spools: 2,
+        wled_config: null,
+      });
+    });
+  });
+
+  it('refuses incomplete WLED settings and skips the save', async () => {
+    const user = userEvent.setup();
+    renderEditing(over[0]);
+
+    await user.type(screen.getByLabelText('WLED URL'), 'http://wled.local');
+    // Individually valid inputs, but first LED + number of LEDs exceeds WLED's 1200 limit.
+    fireEvent.change(screen.getByLabelText('First LED'), { target: { value: '1198' } });
+    fireEvent.change(screen.getByLabelText('Number of LEDs'), { target: { value: '10' } });
+    await user.click(screen.getByRole('button', { name: /save|common\.save/i }));
+
+    await waitFor(() => {
+      expect(mockShowToast).toHaveBeenCalledWith(expect.stringMatching(/Check the WLED values/), 'error');
+    });
+    expect(api.updateLocation).not.toHaveBeenCalled();
+  });
+
+  it('tests the WLED connection from the location editor', async () => {
+    vi.mocked(api.testWledSpoolConnection).mockResolvedValue({
+      name: 'Shelf LEDs', version: '0.15.0', leds: 40, max_segments: 16,
+    });
+    const user = userEvent.setup();
+    renderEditing(over[0]);
+
+    await user.type(screen.getByLabelText('WLED URL'), 'http://wled.local');
+    await user.click(screen.getByRole('button', { name: /test connection|wled\.testConnection/i }));
+
+    expect(await screen.findByText('Connected to WLED (Shelf LEDs) · v0.15.0 · 40 LEDs')).toBeInTheDocument();
+    expect(api.testWledSpoolConnection).toHaveBeenCalledWith('http://wled.local');
+  });
+});
+
+describe('LocationsModal — WLED settings when creating', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(api.getLocations).mockResolvedValue(locations);
+    vi.mocked(api.createLocation).mockResolvedValue({
+      id: 3,
+      name: 'Billy-01 R4C1',
+      identifier: null,
+      spool_count: 0,
+      created_at: '2026-01-01',
+      updated_at: '2026-01-01',
+    });
+  });
+
+  it('creates a location with WLED settings', async () => {
+    const user = userEvent.setup();
+    renderModal();
+    await screen.findByText('Shelf A');
+    await user.click(screen.getByRole('button', { name: /add location|locations\.add/i }));
+
+    await user.type(screen.getByLabelText(/name|locations\.name/i), 'Billy-01 R4C1');
+    await user.type(screen.getByLabelText('WLED URL'), 'http://wled.local');
+    fireEvent.change(screen.getByLabelText('WLED segment'), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText('First LED'), { target: { value: '10' } });
+    fireEvent.change(screen.getByLabelText('Number of LEDs'), { target: { value: '5' } });
+    await user.click(screen.getByRole('button', { name: /save|common\.save/i }));
+
+    await waitFor(() => {
+      expect(api.createLocation).toHaveBeenCalledWith({
+        name: 'Billy-01 R4C1',
+        max_spools: null,
+        wled_config: { url: 'http://wled.local', segment: 2, first_led: 10, led_count: 5 },
+      });
+    });
   });
 });

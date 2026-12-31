@@ -19,6 +19,7 @@ NOT_A_ROW_UPDATE = {
     "DisplaySettingsRequest": "SpoolBuddy device display, every field required",
     "ScaleSettingsRequest": "SpoolBuddy device scale, every field required",
     "ManyfoldConfigUpdate": "stored as settings",
+    "WLEDSpoolSearchConfig": "stored as a settings JSON blob, not a row of its own",
     "CostCenterBudgetUpdateRequest": "replaces the budget rows as a whole",
     "AmsLabelBody": "upserts a label, every field required",
     "LabelTemplateIn": "replaces a saved label template as a whole, every field required",

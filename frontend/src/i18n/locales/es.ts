@@ -2459,6 +2459,20 @@ export default {
 
   // Settings page
   wled: {
+    spoolSearch: {
+      title: "Resaltado de búsqueda de bobinas",
+      description: "Mientras busca en el inventario de filamentos, las bobinas coincidentes se iluminan en la tira WLED configurada en su ubicación de almacenamiento. Los preajustes de estado de la impresora no se modifican.",
+      optionsSection: "Opciones de resaltado",
+      enabled: "Activar resaltado de búsqueda de bobinas",
+      brightness: "Brillo",
+      color: "Color de resaltado",
+      spoolColor: "Usar color de la bobina",
+      hint: "Configure los LED por ubicación en Filamento → Almacenamiento (URL del controlador, segmento, primer LED y número de LED). Si varias bobinas coincidentes comparten una ubicación, se ilumina con el color de resaltado.",
+      saved: "Ajustes de resaltado guardados",
+      saveError: "No se pudieron guardar los ajustes de resaltado",
+      loadError: "No se pudieron cargar los ajustes de resaltado.",
+      retry: "Reintentar",
+    },
     connectionSection: 'Conexión', mappingSection: 'Asignación de estados', testConnection: 'Probar conexión', notTested: 'Sin probar', connected: 'Conectado a WLED{{name}}{{version}}', notReachable: 'No se puede conectar con WLED.', testPreset: 'Probar', presetTested: 'Preajuste activado', presetTestFailed: 'No se pudo activar el preajuste', mappingSummary: 'Estados configurados: {{configured}} · Estados desactivados: {{disabled}}',
     title: 'WLED', description: 'Los colores, efectos y preajustes se gestionan directamente en WLED. Bambuddy solo asigna estados de impresora a preajustes existentes.',
     printer: 'Impresora', enabled: 'Activar integración WLED', baseUrl: 'URL de WLED', loadPresets: 'Cargar preajustes', online: '{{count}} preajustes cargados', offlineHint: 'WLED no está disponible. Se conservan los ID guardados.', noPrinters: 'No hay impresoras configuradas.', noPreset: 'Desactivado — sin preajuste', savedUnavailable: 'Preajuste {{id}} guardado — no disponible', finishedTimeout: 'Tiempo tras finalizar (segundos)', finishedTimeoutHint: 'Después cambia del preajuste Finalizado al de Inactivo. 0 lo desactiva.', saved: 'Ajustes de WLED guardados', saveError: 'No se pudieron guardar los ajustes de WLED',
@@ -5950,6 +5964,15 @@ export default {
     moveAria: 'Mover la bobina {{id}} a otra ubicación',
   },
   locations: {
+    wledHint: "Opcional: muestre esta ubicación en una tira WLED cuando la búsqueda de filamentos encuentre bobinas aquí. Deje la URL vacía para desactivarlo.",
+    wledSegment: "Segmento WLED",
+    wledFirstLed: "Primer LED",
+    wledLedCount: "Número de LED",
+    wledRangeHint: "El primer LED y el número de LED son relativos al segmento WLED (base 0).",
+    wledInvalid: "Revise los valores WLED: segmento 0–31, primer LED 0–1199, LED 1–1200 y primer LED + LED como máximo 1200.",
+    wledTesting: "Probando…",
+    wledTestOk: "Conectado a WLED{{name}}{{version}}{{leds}}",
+    wledLedsCount: "{{count}} LED en total",
     title: 'Ubicaciones de almacenamiento',
     subtitle: 'Gestione estantes, cajones y otros lugares físicos para sus bobinas',
     add: 'Añadir ubicación',

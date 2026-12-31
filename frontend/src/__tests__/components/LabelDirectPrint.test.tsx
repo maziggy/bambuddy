@@ -67,6 +67,24 @@ beforeEach(() => {
 });
 
 describe('direct label printing in the labels dialog (#3612)', () => {
+  it('previews and prints the configured IPP label without sending the queue URI or Brother tape', async () => {
+    vi.mocked(api.getSettings).mockResolvedValue({
+      ...CONFIGURED, label_printer_type: 'ipp', label_printer_ipp_size: '50x30', label_printer_ipp_uri: 'ipp://cups/q',
+    } as never);
+    acceptJob(1);
+    openModal();
+    const button = await screen.findByTestId('label-direct-print-button');
+    pickTemplate('roll');
+    expect(button).toBeDisabled();
+    pickTemplate('ipp');
+    const stock = { template: 'ipp', ipp_size: '50x30', monochrome: true };
+    await waitFor(() => expect(api.previewSpoolLabel).toHaveBeenCalledWith(expect.objectContaining(stock), expect.anything()));
+    fireEvent.click(button);
+    await waitFor(() => expect(api.printLabelsToPrinter).toHaveBeenCalledWith('inventory', {
+      ...stock, fields: expect.any(Array), spool_ids: [1],
+    }));
+  });
+
   it('has no Print button without a configured label printer', async () => {
     vi.mocked(api.getSettings).mockResolvedValue({ label_printer_type: '', label_printer_host: '' } as never);
     openModal();
@@ -376,6 +394,18 @@ describe('direct printing of a project label (#3612)', () => {
     vi.mocked(api.previewProjectLabel).mockResolvedValue(PNG_BLOB);
   });
   afterEach(() => setAuthToken(null));
+
+  it('prints project labels at the IPP size supplied in UI flags', async () => {
+    vi.mocked(api.getSettings).mockResolvedValue({ label_printer_configured: true, label_printer_ipp_size: '40x30' } as never);
+    acceptJob(1);
+    openProject();
+    const button = await screen.findByTestId('label-direct-print-button');
+    pickTemplate('ipp');
+    fireEvent.click(button);
+    await waitFor(() => expect(api.printLabelsToPrinter).toHaveBeenCalledWith('projects', expect.objectContaining({
+      template: 'ipp', ipp_size: '40x30', monochrome: true,
+    })));
+  });
 
   it('offers the roll format and previews it in black and white on the printer tape', async () => {
     openProject();

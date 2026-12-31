@@ -2919,6 +2919,7 @@ export default {
       description: 'Stampa le etichette delle bobine direttamente su una stampante di etichette di rete, senza PDF. Una volta configurata, la finestra delle etichette e quella di aggiunta bobina offrono la stampa.',
       type: 'Tipo di stampante',
       typeOff: 'Disattivata',
+      checkIpp: 'Verifica supporto PDF e formati etichette',
       typeBrotherQl: 'Brother QL (rete)',
       host: 'Indirizzo',
       hostPlaceholder: '192.168.1.50 o stampante-etichette.local',

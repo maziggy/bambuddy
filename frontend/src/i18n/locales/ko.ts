@@ -2841,6 +2841,7 @@ export default {
       description: 'PDF 없이 네트워크 라벨 프린터로 스풀 라벨을 바로 인쇄합니다. 설정하면 라벨 대화상자와 스풀 추가 대화상자에서 인쇄할 수 있습니다.',
       type: '프린터 종류',
       typeOff: '끄기',
+      checkIpp: 'PDF 지원 및 라벨 크기 확인',
       typeBrotherQl: 'Brother QL(네트워크)',
       host: '주소',
       hostPlaceholder: '192.168.1.50 또는 label-printer.local',

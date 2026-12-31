@@ -2984,6 +2984,7 @@ export default {
       description: 'Print spoellabels rechtstreeks op een labelprinter in het netwerk, zonder pdf. Na het instellen bieden het labelvenster en het venster Spoel toevoegen afdrukken aan.',
       type: 'Printertype',
       typeOff: 'Uit',
+      checkIpp: 'PDF-ondersteuning en etiketformaten controleren',
       typeBrotherQl: 'Brother QL (netwerk)',
       host: 'Adres',
       hostPlaceholder: '192.168.1.50 of labelprinter.local',

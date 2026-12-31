@@ -7,9 +7,10 @@ from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
     import threading
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable
 
-    import PIL.Image
+    from .brother_ql import BrotherQLDriver
+    from .ipp import IppDriver
 
 DEFAULT_PORT = 9100
 
@@ -94,7 +95,7 @@ class PrinterStatus:
 
 @dataclass
 class PreparedJob:
-    """A rasterised print job, ready to send: the protocol bytes, the number of
+    """A prepared print job, ready to send: the protocol bytes, the number of
     labels (pages) and of raster lines (the printing time scales with these)."""
 
     data: bytes
@@ -109,19 +110,12 @@ class LabelPrinterConfig:
     port: int = DEFAULT_PORT
     model: str = "QL-820NWB"
     tape: str = "50"
+    ipp_uri: str = ""
+    ipp_size: str = ""
 
 
 class LabelPrinterDriver(Protocol):
-    """Printing is two steps so the caller can render and rasterise outside the
-    network time limit: ``prepare`` is CPU work, ``deliver`` is the (blocking,
-    serialised per printer) conversation with the printer. Both are called
-    through ``asyncio.to_thread``."""
-
-    def prepare(
-        self, images: Iterable[PIL.Image.Image], config: LabelPrinterConfig, *, cut: bool = True
-    ) -> PreparedJob:
-        """Rasterise one label per image, taking the images lazily (one at a time)."""
-        ...
+    """Common delivery interface for prepared raster and PDF jobs."""
 
     def test_job(self, config: LabelPrinterConfig) -> PreparedJob: ...
 
@@ -186,13 +180,14 @@ def parse_printer_address(value: str) -> tuple[str, int]:
     return host, port or DEFAULT_PORT
 
 
-def get_driver(printer_type: str) -> LabelPrinterDriver:
+def get_driver(printer_type: str) -> BrotherQLDriver | IppDriver:
     """The driver for a validated printer type (settings only accept ``PRINTER_TYPES``)."""
     from backend.app.services.label_printers.brother_ql import BrotherQLDriver
+    from backend.app.services.label_printers.ipp import IppDriver
 
-    drivers: dict[str, type[LabelPrinterDriver]] = {"brother_ql": BrotherQLDriver}
+    drivers = {"brother_ql": BrotherQLDriver, "ipp": IppDriver}
     return drivers[printer_type]()
 
 
 # The printer types the settings accept.
-PRINTER_TYPES: tuple[str, ...] = ("brother_ql",)
+PRINTER_TYPES: tuple[str, ...] = ("brother_ql", "ipp")

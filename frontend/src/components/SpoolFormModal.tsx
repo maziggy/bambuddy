@@ -41,7 +41,7 @@ import {
   invalidateSpoolAndLocationQueries,
 } from '../utils/inventoryQueries';
 import { printLabelsAfterSave as printSavedSpoolLabels } from '../utils/labelPrintJobs';
-import { isLabelPrinterConfigured, useUiSettings } from '../hooks/useUiSettings';
+import { ippLabelSize, isLabelPrinterConfigured, useUiSettings } from '../hooks/useUiSettings';
 import { autoPrintRequests, loadAutoPrintLabel, saveAutoPrintLabel } from '../utils/labelPrint';
 
 type TabId = 'filament' | 'appearance' | 'printers';
@@ -147,7 +147,7 @@ export function SpoolFormModal({
   const printCreatedLabels = (spoolIds: number[]) => {
     if (!printLabelsAfterSave || spoolIds.length === 0) return;
     const tape = labelSettings?.label_printer_tape || '50';
-    printSavedSpoolLabels(spoolmanMode ? 'spoolman' : 'inventory', autoPrintRequests(spoolIds, tape), { t, showToast });
+    printSavedSpoolLabels(spoolmanMode ? 'spoolman' : 'inventory', autoPrintRequests(spoolIds, tape, ippLabelSize(labelSettings)), { t, showToast });
   };
   // Giving this spool's tag to the spool it belongs to (#3658).
   const [moveTarget, setMoveTarget] = useState<LinkTagTarget | null>(null);

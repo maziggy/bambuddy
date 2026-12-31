@@ -232,3 +232,21 @@ class TestProjectPrintPermissions:
             ok = await async_client.post(PRINT, json=body, headers=keys["can_manage_projects"])
             assert ok.status_code == 202, ok.text
             await wait_for_state(async_client, ok.json()["job_id"], {"done", "failed"}, keys["can_read_status"])
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_ipp_project_print(async_client: AsyncClient, db_session, project):
+    await configure(
+        db_session,
+        label_printer_type="ipp",
+        label_printer_ipp_uri="ipp://printer.local/q",
+        label_printer_ipp_size="40x30",
+    )
+    body = {"template": "ipp", "ipp_size": "40x30", "items": items(project, 2)}
+    with patch("backend.app.services.label_printers.ipp.IppDriver.deliver", return_value=None) as send:
+        result = await print_and_wait(async_client, body, PRINT)
+        assert result["state"] == "done"
+        send.assert_called_once()
+        job = send.call_args.args[0]
+        assert job.pages == 2 and job.data.startswith(b"%PDF")

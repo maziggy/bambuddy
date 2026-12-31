@@ -2919,6 +2919,7 @@ export default {
       description: 'Imprima as etiquetas dos carretéis direto em uma impressora de etiquetas de rede, sem PDF. Depois de configurada, a janela de etiquetas e a de adicionar carretel oferecem a impressão.',
       type: 'Tipo de impressora',
       typeOff: 'Desativada',
+      checkIpp: 'Verificar suporte a PDF e tamanhos de etiqueta',
       typeBrotherQl: 'Brother QL (rede)',
       host: 'Endereço',
       hostPlaceholder: '192.168.1.50 ou impressora-etiquetas.local',

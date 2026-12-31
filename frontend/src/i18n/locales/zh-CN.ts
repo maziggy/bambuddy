@@ -2964,6 +2964,7 @@ export default {
       description: '无需 PDF，直接将料盘标签打印到网络标签打印机。设置完成后，标签对话框和添加料盘对话框都会提供打印功能。',
       type: '打印机类型',
       typeOff: '关闭',
+      checkIpp: '检查 PDF 支持和标签尺寸',
       typeBrotherQl: 'Brother QL(网络)',
       host: '地址',
       hostPlaceholder: '192.168.1.50 或 label-printer.local',

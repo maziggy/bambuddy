@@ -2992,6 +2992,7 @@ export default {
       description: 'Tiskněte štítky cívek přímo na síťovou tiskárnu štítků, bez PDF. Po nastavení nabídne tisk dialog štítků i dialog Přidat cívku.',
       type: 'Typ tiskárny',
       typeOff: 'Vypnuto',
+      checkIpp: 'Zkontrolovat PDF a velikosti štítků',
       typeBrotherQl: 'Brother QL (síťová)',
       host: 'Adresa',
       hostPlaceholder: '192.168.1.50 nebo label-printer.local',

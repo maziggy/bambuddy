@@ -23,10 +23,18 @@ from backend.app.services.label_printers.base import (
     describe_error,
     parse_printer_address,
 )
+from backend.app.services.label_printers.ipp import parse_uri
 
 logger = logging.getLogger(__name__)
 
-_KEYS = ("label_printer_type", "label_printer_host", "label_printer_model", "label_printer_tape")
+_KEYS = (
+    "label_printer_type",
+    "label_printer_host",
+    "label_printer_model",
+    "label_printer_tape",
+    "label_printer_ipp_uri",
+    "label_printer_ipp_size",
+)
 _DEFAULT_MODEL = "QL-820NWB"
 _DEFAULT_TAPE = "50"
 
@@ -35,23 +43,31 @@ async def load_label_printer_config(
     db: AsyncSession, overrides: dict[str, str | None] | None = None
 ) -> LabelPrinterConfig | None:
     """The configured label printer, or ``None`` when none is set up. ``overrides``
-    (type, host, model, tape; ``None`` = keep) replace saved values, for testing
-    unsaved ones."""
+    replace saved settings for test prints. Omitted values keep their saved setting."""
     rows = (await db.execute(select(Settings.key, Settings.value).where(Settings.key.in_(_KEYS)))).all()
     saved: dict[str, str] = {row[0]: row[1] for row in rows}  # noqa: C416
     values = {key: (saved.get(key) or "").strip() for key in _KEYS}
     for key, value in (overrides or {}).items():
         if value is not None:
             values[f"label_printer_{key}"] = value.strip()
-    if not values["label_printer_type"] or not values["label_printer_host"]:
+    ipp = values["label_printer_type"] == "ipp"
+    if not values["label_printer_type"] or not values["label_printer_ipp_uri" if ipp else "label_printer_host"]:
         return None
     # Saved values were validated on save, but a restored backup or a hand-edited
     # row can hold anything: a clear 400, not a 500 from the driver.
     for key in _KEYS:
+        if key != "label_printer_type" and key.startswith("label_printer_ipp_") != ipp:
+            continue
         try:
-            validate_label_printer_value(key, values[key])
+            values[key] = validate_label_printer_value(key, values[key]) or ""
         except ValueError as exc:
             raise HTTPException(400, f"The saved label printer settings are not valid: {exc}") from exc
+    if ipp:
+        if not values["label_printer_ipp_size"]:
+            return None
+        uri = values["label_printer_ipp_uri"]
+        host, port = parse_uri(uri)
+        return LabelPrinterConfig("ipp", host, port, ipp_uri=uri, ipp_size=values["label_printer_ipp_size"])
     try:
         host, port = parse_printer_address(values["label_printer_host"])
     except ValueError as exc:

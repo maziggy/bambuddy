@@ -2992,6 +2992,7 @@ export default {
       description: 'Drukuj etykiety szpul bezpośrednio na sieciowej drukarce etykiet, bez PDF. Po skonfigurowaniu okno etykiet i okno dodawania szpuli oferują drukowanie.',
       type: 'Typ drukarki',
       typeOff: 'Wyłączona',
+      checkIpp: 'Sprawdź obsługę PDF i rozmiary etykiet',
       typeBrotherQl: 'Brother QL (sieć)',
       host: 'Adres',
       hostPlaceholder: '192.168.1.50 lub drukarka-etykiet.local',

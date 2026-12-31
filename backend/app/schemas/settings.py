@@ -43,7 +43,7 @@ QUEUE_MAX_WAIT_HOURS_MAX = 8760
 
 def validate_label_printer_value(field: str, v: str | None) -> str | None:
     """Validate one ``label_printer_*`` value. ``None`` and "" pass: a printer is
-    only used when type and host are both set. The host goes through the
+    only used once its required fields are set. The host goes through the
     LAN-service guard and the port is checked (loopback and private ranges stay
     permitted, as for the other LAN services)."""
     if v is None:
@@ -56,6 +56,15 @@ def validate_label_printer_value(field: str, v: str | None) -> str | None:
     if field == "label_printer_type":
         if value and value not in PRINTER_TYPES:
             raise ValueError(f"Label printer type must be one of: {', '.join(PRINTER_TYPES)}")
+    elif field == "label_printer_ipp_uri" and value:
+        from backend.app.services.label_printers.ipp import parse_uri
+
+        parse_uri(value)
+    elif field == "label_printer_ipp_size" and value:
+        from backend.app.services.label_printers.ipp import parse_size
+
+        width, height = parse_size(value)
+        return f"{width:g}x{height:g}"
     elif field == "label_printer_host":
         if value:
             parse_printer_address(value)
@@ -76,7 +85,10 @@ class LabelPrinterTestRequest(BaseModel):
     model: str | None = None
     tape: str | None = None
 
-    @field_validator("type", "host", "model", "tape")
+    ipp_uri: str | None = None
+    ipp_size: str | None = None
+
+    @field_validator("type", "host", "model", "tape", "ipp_uri", "ipp_size")
     @classmethod
     def validate_value(cls, v: str | None, info: ValidationInfo) -> str | None:
         return validate_label_printer_value(f"label_printer_{info.field_name}", v)
@@ -788,7 +800,9 @@ class AppSettings(BaseModel):
     )
 
     # Direct label printing (#3612). Empty type = off.
-    label_printer_type: str = Field(default="", description='Label printer driver: "" (off) or "brother_ql"')
+    label_printer_ipp_uri: str = ""
+    label_printer_ipp_size: str = ""
+    label_printer_type: str = Field(default="", description='Label printer driver: "" (off), "brother_ql" or "ipp"')
     label_printer_host: str = Field(
         default="",
         description=(
@@ -1069,6 +1083,8 @@ class AppSettingsUpdate(BaseModel):
     ldap_group_mapping: str | None = None
     ldap_auto_provision: bool | None = None
     ldap_default_group: str | None = None
+    label_printer_ipp_uri: str | None = None
+    label_printer_ipp_size: str | None = None
     label_printer_type: str | None = None
     label_printer_host: str | None = None
     label_printer_model: str | None = None
@@ -1139,7 +1155,14 @@ class AppSettingsUpdate(BaseModel):
             raise ValueError(str(exc)) from exc
         return v
 
-    @field_validator("label_printer_type", "label_printer_host", "label_printer_model", "label_printer_tape")
+    @field_validator(
+        "label_printer_type",
+        "label_printer_host",
+        "label_printer_model",
+        "label_printer_tape",
+        "label_printer_ipp_uri",
+        "label_printer_ipp_size",
+    )
     @classmethod
     def validate_label_printer(cls, v: str | None, info: ValidationInfo) -> str | None:
         """Check the label printer settings on save (#3612); empty keeps the default."""

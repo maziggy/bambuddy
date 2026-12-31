@@ -1943,13 +1943,15 @@ export interface AppSettings {
   virtual_printer_connect_instructions: string;
   // Direct label printing (#3612). Optional: older payloads lack them.
   label_printer_type?: LabelPrinterType;
+  label_printer_ipp_uri?: string;
+  label_printer_ipp_size?: string;
   label_printer_host?: string;
   label_printer_model?: LabelPrinterModel;
   label_printer_tape?: LabelPrinterTape;
 }
 
 // Direct label printing (#3612). Mirror of backend label_printers.
-export type LabelPrinterType = '' | 'brother_ql';
+export type LabelPrinterType = '' | 'brother_ql' | 'ipp';
 export const LABEL_PRINTER_MODELS = ['QL-600', 'QL-800', 'QL-810W', 'QL-820NWB'] as const;
 export type LabelPrinterModel = (typeof LABEL_PRINTER_MODELS)[number];
 export const LABEL_PRINTER_TAPES = ['12', '29', '38', '50', '54', '62', '29x90', '62x29'] as const;
@@ -4582,7 +4584,7 @@ export interface SavedLabelTemplate {
 }
 
 // A built-in template, or "custom" with the sheet itself in ``layout``.
-export type SpoolLabelRequestTemplate = SpoolLabelTemplate | 'custom' | 'roll';
+export type SpoolLabelRequestTemplate = SpoolLabelTemplate | 'custom' | 'roll' | 'ipp';
 
 // Continuous label-printer tape cut to a length (#3612). Mirror of
 // backend RollSpec: length_mm is 20..200.
@@ -4604,6 +4606,7 @@ export interface PrintSpoolLabelsRequest {
   template: SpoolLabelRequestTemplate;
   layout?: LabelSheetLayout;
   roll?: LabelRollSpec;
+  ipp_size?: string;
   monochrome: boolean;
   starting_position: number;
   fields?: SpoolLabelField[];
@@ -4632,12 +4635,9 @@ export interface LabelPrintJob {
   error: string | null;
 }
 
-export interface LabelPrinterTestRequest {
-  type: LabelPrinterType;
-  host: string;
-  model: LabelPrinterModel;
-  tape: LabelPrinterTape;
-}
+export type LabelPrinterTestRequest =
+  | { type: 'ipp'; ipp_uri: string; ipp_size: string }
+  | { type: '' | 'brother_ql'; host: string; model: LabelPrinterModel; tape: LabelPrinterTape };
 
 export interface LabelPrinterTestResult {
   status: { media_width_mm: number | null; media_type: string | null; errors: string[] } | null;
@@ -4648,6 +4648,7 @@ export interface PreviewSpoolLabelRequest {
   template: SpoolLabelRequestTemplate;
   layout?: LabelSheetLayout;
   roll?: LabelRollSpec;
+  ipp_size?: string;
   monochrome: boolean;
   fields: SpoolLabelField[];
   // Of the PNG export this previews; omitted for a PDF.
@@ -4692,6 +4693,7 @@ interface ProjectLabelOptions {
   template: SpoolLabelRequestTemplate;
   layout?: LabelSheetLayout | null;
   roll?: LabelRollSpec;
+  ipp_size?: string;
   monochrome?: boolean;
   fields?: ProjectLabelField[] | null;
 }
@@ -8318,6 +8320,12 @@ export const api = {
     request<LabelPrintJobAccepted>(`/${source}/labels/print`, { method: 'POST', body: JSON.stringify(data) }),
   getLabelPrintJob: (jobId: string) =>
     request<LabelPrintJob>(`/labels/print-jobs/${encodeURIComponent(jobId)}`),
+  getIppMedia: (ipp_uri: string) =>
+    request<{ sizes: string[] }>('/settings/label-printer/ipp-media', {
+      method: 'POST',
+      body: JSON.stringify({ ipp_uri }),
+    }),
+
   testLabelPrinter: (data?: LabelPrinterTestRequest) =>
     request<LabelPrinterTestResult>('/settings/label-printer/test', {
       method: 'POST',

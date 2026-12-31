@@ -2964,6 +2964,7 @@ export default {
       description: 'Spulenetiketten direkt auf einem Netzwerk-Etikettendrucker drucken, ohne PDF. Nach der Einrichtung bieten der Etiketten-Dialog und der Dialog „Spule hinzufügen“ das Drucken an.',
       type: 'Druckertyp',
       typeOff: 'Aus',
+      checkIpp: 'PDF-Unterstützung und Etikettengrößen prüfen',
       typeBrotherQl: 'Brother QL (Netzwerk)',
       host: 'Adresse',
       hostPlaceholder: '192.168.1.50 oder etikettendrucker.local',

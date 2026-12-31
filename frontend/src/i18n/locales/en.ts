@@ -2986,6 +2986,7 @@ export default {
       description: 'Print spool labels straight to a network label printer, without a PDF. Once set up, the labels dialog and the Add spool dialog offer printing.',
       type: 'Printer type',
       typeOff: 'Off',
+      checkIpp: 'Check PDF support and label sizes',
       typeBrotherQl: 'Brother QL (network)',
       host: 'Address',
       hostPlaceholder: '192.168.1.50 or label-printer.local',

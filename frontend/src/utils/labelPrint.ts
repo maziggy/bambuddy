@@ -38,12 +38,10 @@ export function saveAutoPrintLabel(on: boolean): void {
 }
 
 /**
- * The request for labels printed after a spool is saved (#3612): the roll
- * fields and length remembered by the labels dialog (whichever template it
- * showed last; the length only when it was set for the configured tape), else
- * the roll with the configured tape, 40 mm and the default fields.
+ * Use the settings for the active printer and the fields remembered for that
+ * format. Only reuse a continuous roll length for the same tape.
  */
-function autoPrintRequest(spoolIds: number[], configuredTape: string): DirectPrintLabelsRequest {
+function autoPrintRequest(spoolIds: number[], configuredTape: string, ippSize?: string): DirectPrintLabelsRequest {
   let fields: SpoolLabelField[] = DEFAULT_SPOOL_LABEL_FIELDS;
   let length = DEFAULT_ROLL_LENGTH_MM;
   try {
@@ -51,7 +49,7 @@ function autoPrintRequest(spoolIds: number[], configuredTape: string): DirectPri
     // Roll fields and length are kept apart from the template last used, so
     // they apply even when the dialog last showed a sheet format.
     if (raw) {
-      const stored = (raw.fields as Record<string, unknown> | undefined)?.roll;
+      const stored = (raw.fields as Record<string, unknown> | undefined)?.[ippSize ? 'ipp' : 'roll'];
       if (Array.isArray(stored)) {
         fields = stored.filter((f): f is SpoolLabelField => (SPOOL_LABEL_FIELDS as readonly string[]).includes(f));
       }
@@ -61,6 +59,9 @@ function autoPrintRequest(spoolIds: number[], configuredTape: string): DirectPri
     }
   } catch {
     // Unreadable options: the defaults print.
+  }
+  if (ippSize) {
+    return { spool_ids: spoolIds, template: 'ipp', ipp_size: ippSize, monochrome: true, fields };
   }
   return {
     spool_ids: spoolIds,
@@ -72,8 +73,8 @@ function autoPrintRequest(spoolIds: number[], configuredTape: string): DirectPri
 }
 
 /** The same labels as requests that each stay within the server's caps per print. */
-export function autoPrintRequests(spoolIds: number[], configuredTape: string): DirectPrintLabelsRequest[] {
-  const whole = autoPrintRequest(spoolIds, configuredTape);
-  const length = whole.roll?.length_mm ?? DEFAULT_ROLL_LENGTH_MM;
+export function autoPrintRequests(spoolIds: number[], configuredTape: string, ippSize?: string): DirectPrintLabelsRequest[] {
+  const whole = autoPrintRequest(spoolIds, configuredTape, ippSize);
+  const length = ippSize ? Number(ippSize.split('x')[1]) : whole.roll?.length_mm ?? DEFAULT_ROLL_LENGTH_MM;
   return chunkForPrint(spoolIds, length).map((ids) => ({ ...whole, spool_ids: ids }));
 }

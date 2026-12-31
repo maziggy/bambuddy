@@ -32,5 +32,12 @@ export function hasGcodeSnippets(settings: UiSettings | undefined): boolean {
 export function isLabelPrinterConfigured(settings: UiSettings | undefined): boolean {
   if (!settings) return false;
   if (typeof settings.label_printer_configured === 'boolean') return settings.label_printer_configured;
+  if (settings.label_printer_type === 'ipp') return !!settings.label_printer_ipp_uri && !!settings.label_printer_ipp_size;
   return !!settings.label_printer_type && !!settings.label_printer_host;
+}
+
+/** Full settings retain inactive printer preferences. UI flags only expose the active size. */
+export function ippLabelSize(settings: UiSettings | undefined): string | undefined {
+  if (settings?.label_printer_type && settings.label_printer_type !== 'ipp') return undefined;
+  return settings?.label_printer_ipp_size || undefined;
 }

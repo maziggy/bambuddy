@@ -2964,6 +2964,7 @@ export default {
       description: '不需 PDF，直接將線軸標籤列印到網路標籤印表機。設定完成後，標籤對話框與新增線軸對話框都會提供列印功能。',
       type: '印表機類型',
       typeOff: '關閉',
+      checkIpp: '檢查 PDF 支援和標籤尺寸',
       typeBrotherQl: 'Brother QL(網路)',
       host: '位址',
       hostPlaceholder: '192.168.1.50 或 label-printer.local',

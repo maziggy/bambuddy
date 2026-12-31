@@ -31,7 +31,7 @@ import { ConfirmModal } from './ConfirmModal';
 import { LabelSheetDiagram, LabelSheetLayoutEditor } from './LabelSheetLayoutEditor';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
-import { isLabelPrinterConfigured, useUiSettings } from '../hooks/useUiSettings';
+import { ippLabelSize, isLabelPrinterConfigured, useUiSettings } from '../hooks/useUiSettings';
 import { printCapsProblem, printLabelsWithToasts } from '../utils/labelPrintJobs';
 import { DEFAULT_ROLL_TAPE, LABEL_PREFS_STORAGE_KEY, clampRollLength } from '../utils/labelPrint';
 import {
@@ -195,7 +195,7 @@ const PROJECT_FIELD_LABELS: Record<ProjectLabelField, { i18nKey: string; fallbac
 
 // What the label size dropdown holds: a built-in template, a one-off custom
 // sheet, or a saved template by id (#3296).
-type TemplateChoice = SpoolLabelTemplate | 'custom' | 'roll' | `saved:${number}`;
+type TemplateChoice = SpoolLabelTemplate | 'custom' | 'roll' | 'ipp' | `saved:${number}`;
 
 const SAVED_TEMPLATES_KEY = ['labelTemplates'];
 
@@ -209,7 +209,7 @@ function savedIdOf(choice: TemplateChoice): number | null {
 
 function isTemplateChoice(value: unknown): value is TemplateChoice {
   if (typeof value !== 'string') return false;
-  if (value === 'custom' || value === 'roll' || /^saved:[1-9]\d*$/.test(value)) return true;
+  if (value === 'custom' || value === 'roll' || value === 'ipp' || /^saved:[1-9]\d*$/.test(value)) return true;
   return TEMPLATE_OPTIONS.some((o) => o.value === value);
 }
 
@@ -475,7 +475,9 @@ export function LabelTemplatePickerModal({
     hasPermission(project ? 'projects:update' : 'inventory:update') && isLabelPrinterConfigured(appSettings);
   // ui-flags sends the tape to every user; an older backend omits it, and the
   // server then checks the tape itself.
-  const printerTape = printerConfigured ? appSettings?.label_printer_tape || null : null;
+  const ippSize = printerConfigured ? ippLabelSize(appSettings) : undefined;
+  const ippOption = ippSize ? `IPP / CUPS · ${ippSize.replace('x', ' × ')} mm` : undefined;
+  const printerTape = printerConfigured && !ippSize ? appSettings?.label_printer_tape || null : null;
 
   const saveMutation = useMutation({
     mutationFn: ({ id, name, layout }: { id?: number; name: string; layout: LabelSheetLayout }) =>
@@ -588,7 +590,7 @@ export function LabelTemplatePickerModal({
   const preferredId = savedIdOf(prefs.template);
   const missingOnError = savedQuery.isError && preferredId !== null && !editing &&
     !savedTemplates.some((tpl) => tpl.id === preferredId);
-  const template = missingOnError ? DEFAULT_PREFS.template : prefs.template;
+  const template = missingOnError || (prefs.template === 'ipp' && !ippSize) ? DEFAULT_PREFS.template : prefs.template;
   // Spool labels and project labels (#3655) have their own lines to choose from.
   const fieldOptions: readonly string[] = project ? PROJECT_LABEL_FIELDS : SPOOL_LABEL_FIELDS;
   const defaultFields: readonly string[] = project ? DEFAULT_PROJECT_LABEL_FIELDS : DEFAULT_SPOOL_LABEL_FIELDS;
@@ -618,11 +620,12 @@ export function LabelTemplatePickerModal({
   const problem = activeDraft ? layoutProblem(activeDraft) : null;
   const activeLayout = activeDraft && !problem ? parseDraft(activeDraft) : null;
   const isRoll = template === 'roll';
+  const selectedIpp = template === 'ipp' ? ippSize : undefined;
   const rollTape = prefs.rollTape || printerTape || (printerConfigured ? '50' : DEFAULT_ROLL_TAPE);
-  const tapeFits = printerTape === null || rollTape === printerTape;
+  const tapeFits = !ippSize && (printerTape === null || rollTape === printerTape);
   // Preview = print: this format goes to the printer in black and white, so the
   // preview shows that and the option is locked on; downloads keep the choice.
-  const printLocked = printerConfigured && isRoll && tapeFits;
+  const printLocked = printerConfigured && (!!selectedIpp || (isRoll && tapeFits));
   const monochrome = prefs.monochrome || printLocked;
   const dieCut = LABEL_PRINTER_DIE_CUT[rollTape];
   const rollLengthValue = dieCut?.length ?? Number(rollLengthInput);
@@ -638,9 +641,7 @@ export function LabelTemplatePickerModal({
   const sheetReady = (!isCustomSheet || activeLayout !== null) && (!isRoll || rollLengthValid);
   const requestTemplate: SpoolLabelRequestTemplate = isCustomSheet
     ? 'custom'
-    : isRoll
-      ? 'roll'
-      : (template as SpoolLabelTemplate);
+    : (template as SpoolLabelRequestTemplate);
   const layoutKey = activeLayout ? JSON.stringify(activeLayout) : '';
   // The QR code of a spool label's PNG is made for the chosen resolution (#4056).
   // The server uses the label printer's where a direct print is previewed.
@@ -694,6 +695,7 @@ export function LabelTemplatePickerModal({
       const options = {
         template: requestTemplate,
         ...(layoutKey ? { layout: JSON.parse(layoutKey) as LabelSheetLayout } : {}),
+        ...(selectedIpp ? { ipp_size: selectedIpp } : {}),
         ...(rollKey ? { roll: JSON.parse(rollKey) as LabelRollSpec } : {}),
         monochrome,
       };
@@ -741,6 +743,7 @@ export function LabelTemplatePickerModal({
     requestTemplate,
     layoutKey,
     rollKey,
+    selectedIpp,
     fieldsKey,
     monochrome,
     previewDpi,
@@ -776,15 +779,17 @@ export function LabelTemplatePickerModal({
   const templateOption = TEMPLATE_OPTIONS.find((o) => o.value === template) ?? TEMPLATE_OPTIONS[0];
   // Name the media the printer holds, so a mismatched pick says what to choose.
   const printerDieCut = printerTape ? LABEL_PRINTER_DIE_CUT[printerTape] : undefined;
-  const directHint = printerDieCut
+  const directHint = ippOption ?? (printerDieCut
     ? t('inventory.labels.direct.hintDieCut', {
         media: t('settings.labelPrinter.dieCutTapeOption', printerDieCut),
       })
     : printerTape
       ? t('inventory.labels.direct.hint', 'The label printer takes the roll format with {{tape}} mm tape.', { tape: printerTape })
-      : t('inventory.labels.direct.hintAnyTape', 'The label printer takes the roll format.');
+      : t('inventory.labels.direct.hintAnyTape', 'The label printer takes the roll format.'));
   let templateHint;
-  if (template === 'custom') {
+  if (selectedIpp) {
+    templateHint = ippOption;
+  } else if (template === 'custom') {
     templateHint = t('inventory.labels.custom.hint', 'Describe your own label sheet below.');
   } else if (isRoll) {
     templateHint = dieCut
@@ -809,10 +814,11 @@ export function LabelTemplatePickerModal({
     pages: pngSheetPages,
   };
   const canPrint = !noSelection && !pending && !directPending && startingPositionIsValid && sheetReady && !pngTooLarge;
-  // Only the roll format on the printer's own tape goes to the label printer.
+  // A direct print must match the configured stock.
   // One print request is capped in labels and in metres of tape (#3612).
-  const capsProblem = roll ? printCapsProblem(labelCount, roll.length_mm) : null;
-  const tapeNeeded = { total: labelCount * (roll?.length_mm ?? 0), max: MAX_PRINT_TAPE_MM };
+  const length = selectedIpp ? Number(selectedIpp.split('x')[1]) : roll?.length_mm;
+  const capsProblem = length && printLocked ? printCapsProblem(labelCount, length) : null;
+  const tapeNeeded = { total: labelCount * (length ?? 0), max: MAX_PRINT_TAPE_MM };
   // A project label's number of labels is typed and never above the cap on
   // labels, so only the tape can run out.
   const capsHint =
@@ -821,7 +827,7 @@ export function LabelTemplatePickerModal({
           max: MAX_PRINT_LABELS_PER_REQUEST,
         })
       : capsProblem === 'tooLong'
-        ? dieCut
+        ? dieCut || selectedIpp
           ? t('inventory.labels.direct.dieCutTooLong', tapeNeeded)
           : project
             ? t('projectDetail.labels.directTooLong', tapeNeeded)
@@ -836,9 +842,8 @@ export function LabelTemplatePickerModal({
     !noSelection &&
     !pending &&
     !directPending &&
-    isRoll &&
-    roll !== null &&
-    tapeFits &&
+    printLocked &&
+    (!!selectedIpp || roll !== null) &&
     capsProblem === null;
 
   function updatePrefs(change: Partial<LabelPrefs>) {
@@ -978,10 +983,12 @@ export function LabelTemplatePickerModal({
   }
 
   async function handleDirectPrint() {
-    if (!canDirectPrint || !roll) return;
+    if (!canDirectPrint || (!roll && !selectedIpp)) return;
     const ids = sortedSpools.filter((s) => selectedIds.has(s.id)).map((s) => s.id);
     // Always monochrome: the printer prints black on white (#3612).
-    const options = { template: 'roll', roll, monochrome: true } as const;
+    const options = roll
+      ? { template: 'roll' as const, roll, monochrome: true }
+      : { template: 'ipp' as const, ipp_size: selectedIpp, monochrome: true };
     setDirectPending(true);
     try {
       // The server takes the job at once; the toasts follow it from here, so
@@ -1020,6 +1027,7 @@ export function LabelTemplatePickerModal({
       template: requestTemplate,
       ...(activeLayout ? { layout: activeLayout } : {}),
       ...(roll ? { roll } : {}),
+      ...(selectedIpp ? { ipp_size: selectedIpp } : {}),
       monochrome: prefs.monochrome,
       starting_position: sheetCapacity === undefined ? 1 : startingPosition,
       format: prefs.format,
@@ -1282,6 +1290,7 @@ export function LabelTemplatePickerModal({
                     {t(`inventory.labels.templates.${opt.i18nKey}.label`, opt.fallbackLabel)}
                   </option>
                 ))}
+                {ippOption && <option value="ipp">{ippOption}</option>}
                 <option value="roll">{t('inventory.labels.roll.option', 'Roll (label printer tape)')}</option>
                 {savedTemplates.length > 0 && (
                   <optgroup label={t('inventory.labels.custom.savedGroup', 'Saved templates')}>
@@ -1694,7 +1703,7 @@ export function LabelTemplatePickerModal({
           {printerConfigured && (
             <p data-testid="label-direct-hint" className="flex-1 min-w-48 text-xs text-bambu-gray">
               {capsHint ??
-                (isRoll && tapeFits
+                (printLocked
                 ? t('inventory.labels.direct.note', 'Printed in black and white on the label printer.')
                 : directHint)}
             </p>

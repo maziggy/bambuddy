@@ -20,6 +20,8 @@ import { Button } from './Button';
 
 interface Draft {
   type: LabelPrinterType;
+  ipp_uri: string;
+  ipp_size: string;
   host: string;
   model: LabelPrinterModel;
   tape: LabelPrinterTape;
@@ -48,6 +50,8 @@ export function LabelPrinterSettings() {
     if (!settings || draft) return;
     const initial: Draft = {
       type: settings.label_printer_type ?? '',
+      ipp_uri: settings.label_printer_ipp_uri ?? '',
+      ipp_size: settings.label_printer_ipp_size ?? '',
       host: settings.label_printer_host ?? '',
       model: settings.label_printer_model ?? 'QL-820NWB',
       tape: settings.label_printer_tape ?? '50',
@@ -78,6 +82,8 @@ export function LabelPrinterSettings() {
     const changed: Partial<Draft> = {};
     if (draft.type !== saved.type) changed.type = draft.type;
     if (draft.host.trim() !== saved.host) changed.host = draft.host.trim();
+    if (draft.ipp_uri.trim() !== saved.ipp_uri) changed.ipp_uri = draft.ipp_uri.trim();
+    if (draft.ipp_size !== saved.ipp_size) changed.ipp_size = draft.ipp_size;
     if (draft.model !== saved.model) changed.model = draft.model;
     if (draft.tape !== saved.tape) changed.tape = draft.tape;
     if (Object.keys(changed).length === 0) {
@@ -114,7 +120,10 @@ export function LabelPrinterSettings() {
   );
 
   const testMutation = useMutation({
-    mutationFn: (d: Draft) => api.testLabelPrinter(d),
+    mutationFn: ({ type, host, model, tape, ipp_uri, ipp_size }: Draft) =>
+      api.testLabelPrinter(type === 'ipp'
+        ? { type, ipp_uri: ipp_uri.trim(), ipp_size }
+        : { type, host, model, tape }),
     onSuccess: ({ status }: LabelPrinterTestResult) => {
       if (status && status.errors.length > 0) {
         setResult({
@@ -136,6 +145,11 @@ export function LabelPrinterSettings() {
     onError: (error: Error) => setResult({ ok: false, text: error.message }),
   });
 
+  const media = useMutation({ mutationFn: (uri: string) => api.getIppMedia(uri) });
+  const sizes = media.variables === draft?.ipp_uri.trim() ? media.data?.sizes : undefined;
+  const hasTarget = draft?.type === 'ipp'
+    ? draft.ipp_uri.trim() && draft.ipp_size && !media.isPending && !media.isError && (!sizes || sizes.includes(draft.ipp_size))
+    : draft?.host.trim();
   const off = !draft || draft.type === '';
   const inputClass =
     'w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:outline-none focus:border-bambu-green disabled:opacity-50';
@@ -171,68 +185,118 @@ export function LabelPrinterSettings() {
                 className={inputClass}
               >
                 <option value="">{t('settings.labelPrinter.typeOff', 'Off')}</option>
+                <option value="ipp">IPP / CUPS</option>
                 <option value="brother_ql">{t('settings.labelPrinter.typeBrotherQl', 'Brother QL (network)')}</option>
               </select>
             </label>
-            <label className="block space-y-1">
-              <span className="text-sm text-white">{t('settings.labelPrinter.host', 'Address')}</span>
-              <input
-                data-testid="label-printer-host"
-                type="text"
-                value={draft.host}
-                disabled={off || !canEdit}
-                onChange={(e) => update({ host: e.target.value })}
-                placeholder={t('settings.labelPrinter.hostPlaceholder', '192.168.1.50 or label-printer.local')}
-                className={inputClass}
-              />
-            </label>
-            <label className="block space-y-1">
-              <span className="text-sm text-white">{t('settings.labelPrinter.model', 'Model')}</span>
-              <select
-                data-testid="label-printer-model"
-                value={draft.model}
-                disabled={off || !canEdit}
-                onChange={(e) => update({ model: e.target.value as LabelPrinterModel })}
-                className={inputClass}
-              >
-                {LABEL_PRINTER_MODELS.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="block space-y-1 sm:col-span-2">
-              <span className="text-sm text-white">{t('settings.labelPrinter.tape', 'Loaded tape')}</span>
-              <select
-                data-testid="label-printer-tape"
-                value={draft.tape}
-                disabled={off || !canEdit}
-                onChange={(e) => update({ tape: e.target.value as LabelPrinterTape })}
-                className={inputClass}
-              >
-                {LABEL_PRINTER_TAPES.map((tape) => {
-                  const dieCut = LABEL_PRINTER_DIE_CUT[tape];
-                  return (
-                    <option key={tape} value={tape}>
-                      {dieCut
-                        ? t('settings.labelPrinter.dieCutTapeOption', dieCut)
-                        : t('settings.labelPrinter.tapeOption', '{{width}} mm continuous ({{part}})', {
-                            width: tape,
-                            part: LABEL_PRINTER_TAPE_PARTS[tape],
-                          })}
-                    </option>
-                  );
-                })}
-              </select>
-            </label>
+            {draft.type === 'ipp' ? (
+              <>
+                <label className="block space-y-1">
+                  <span className="text-sm text-white">{t('settings.labelPrinter.host', 'Address')} (IPP)</span>
+                  <input
+                    data-testid="label-printer-ipp-uri"
+                    value={draft.ipp_uri}
+                    disabled={!canEdit}
+                    onChange={(e) => {
+                      media.reset();
+                      update({ ipp_uri: e.target.value, ipp_size: '' });
+                    }}
+                    placeholder="ipp://printer.local:631/printers/labels"
+                    className={inputClass}
+                  />
+                </label>
+                <Button
+                  variant="secondary"
+                  data-testid="label-printer-ipp-check"
+                  disabled={!draft.ipp_uri.trim() || !canEdit || media.isPending}
+                  onClick={() => {
+                    setResult(null);
+                    media.mutate(draft.ipp_uri.trim());
+                  }}
+                >
+                  {media.isPending && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {t('settings.labelPrinter.checkIpp')}
+                </Button>
+                <label className="block space-y-1">
+                  <span className="text-sm text-white">{t('inventory.labels.roll.mediaSize')}</span>
+                  <select
+                    data-testid="label-printer-ipp-size"
+                    value={draft.ipp_size}
+                    disabled={!canEdit || !sizes}
+                    onChange={(e) => update({ ipp_size: e.target.value })}
+                    className={inputClass}
+                  >
+                    <option value="">—</option>
+                    {(sizes ?? (draft.ipp_size ? [draft.ipp_size] : [])).map((size) => (
+                      <option key={size} value={size}>{size.replace('x', ' × ')} mm</option>
+                    ))}
+                  </select>
+                </label>
+                {media.error && <p role="alert" className="text-sm text-red-400">{media.error.message}</p>}
+              </>
+            ) : (
+              <>
+                <label className="block space-y-1">
+                  <span className="text-sm text-white">{t('settings.labelPrinter.host', 'Address')}</span>
+                  <input
+                    data-testid="label-printer-host"
+                    type="text"
+                    value={draft.host}
+                    disabled={off || !canEdit}
+                    onChange={(e) => update({ host: e.target.value })}
+                    placeholder={t('settings.labelPrinter.hostPlaceholder', '192.168.1.50 or label-printer.local')}
+                    className={inputClass}
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-sm text-white">{t('settings.labelPrinter.model', 'Model')}</span>
+                  <select
+                    data-testid="label-printer-model"
+                    value={draft.model}
+                    disabled={off || !canEdit}
+                    onChange={(e) => update({ model: e.target.value as LabelPrinterModel })}
+                    className={inputClass}
+                  >
+                    {LABEL_PRINTER_MODELS.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block space-y-1 sm:col-span-2">
+                  <span className="text-sm text-white">{t('settings.labelPrinter.tape', 'Loaded tape')}</span>
+                  <select
+                    data-testid="label-printer-tape"
+                    value={draft.tape}
+                    disabled={off || !canEdit}
+                    onChange={(e) => update({ tape: e.target.value as LabelPrinterTape })}
+                    className={inputClass}
+                  >
+                    {LABEL_PRINTER_TAPES.map((tape) => {
+                      const dieCut = LABEL_PRINTER_DIE_CUT[tape];
+                      return (
+                        <option key={tape} value={tape}>
+                          {dieCut
+                            ? t('settings.labelPrinter.dieCutTapeOption', dieCut)
+                            : t('settings.labelPrinter.tapeOption', '{{width}} mm continuous ({{part}})', {
+                                width: tape,
+                                part: LABEL_PRINTER_TAPE_PARTS[tape],
+                              })}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </label>
+              </>
+            )}
           </div>
         )}
         <div className="flex flex-wrap items-center gap-3">
           <Button
             data-testid="label-printer-test"
             variant="secondary"
-            disabled={off || !draft?.host.trim() || !canEdit || testMutation.isPending}
+            disabled={off || !hasTarget || !canEdit || testMutation.isPending}
             onClick={() => {
               if (!draft) return;
               setResult(null);

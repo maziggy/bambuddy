@@ -16,6 +16,7 @@ vi.mock('../../api/client', async (importOriginal) => ({
     getSettings: vi.fn(),
     updateSettings: vi.fn(),
     testLabelPrinter: vi.fn(),
+    getIppMedia: vi.fn(),
     getAuthStatus: vi.fn().mockResolvedValue({ auth_enabled: false }),
   },
 }));
@@ -40,6 +41,31 @@ describe('LabelPrinterSettings (#3612)', () => {
     expect(host).toBeEnabled();
     expect(screen.getByTestId('label-printer-model')).toBeEnabled();
     expect(screen.getByTestId('label-printer-tape')).toBeEnabled();
+  });
+
+  it('checks PDF stock without printing, then tests only the chosen IPP size', async () => {
+    const uri = 'ipp://cups.local:8631/printers/labels';
+    vi.mocked(api.getIppMedia).mockResolvedValue({ sizes: ['50x30', '40x20'] });
+    vi.mocked(api.testLabelPrinter).mockResolvedValue({ status: null });
+    render(<LabelPrinterSettings />);
+    fireEvent.change(await screen.findByTestId('label-printer-type'), { target: { value: 'ipp' } });
+    expect(screen.queryByTestId('label-printer-tape')).toBeNull();
+    fireEvent.change(screen.getByTestId('label-printer-ipp-uri'), { target: { value: uri } });
+    fireEvent.click(screen.getByTestId('label-printer-ipp-check'));
+    await screen.findByText('50 × 30 mm');
+    expect(api.getIppMedia).toHaveBeenCalledWith(uri);
+    expect(api.testLabelPrinter).not.toHaveBeenCalled();
+    expect(screen.getByTestId('label-printer-test')).toBeDisabled();
+    fireEvent.change(screen.getByTestId('label-printer-ipp-size'), { target: { value: '40x20' } });
+    fireEvent.click(screen.getByTestId('label-printer-test'));
+    await waitFor(() => expect(api.testLabelPrinter).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'ipp', ipp_uri: uri, ipp_size: '40x20' }),
+    ));
+    await waitFor(() => expect(api.updateSettings).toHaveBeenCalledWith({
+      label_printer_type: 'ipp', label_printer_ipp_uri: uri, label_printer_ipp_size: '40x20',
+    }), { timeout: 3000 });
+    fireEvent.change(screen.getByTestId('label-printer-ipp-uri'), { target: { value: uri + '2' } });
+    expect(screen.getByTestId('label-printer-test')).toBeDisabled();
   });
 
   it('offers the defaults and the supported tapes', async () => {

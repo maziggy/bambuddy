@@ -2963,6 +2963,7 @@ export default {
       description: 'PDF を使わず、ネットワーク上のラベルプリンターにスプールラベルを直接印刷します。設定すると、ラベルのダイアログとスプール追加のダイアログに印刷が表示されます。',
       type: 'プリンターの種類',
       typeOff: 'オフ',
+      checkIpp: 'PDF 対応とラベルサイズを確認',
       typeBrotherQl: 'Brother QL(ネットワーク)',
       host: 'アドレス',
       hostPlaceholder: '192.168.1.50 または label-printer.local',

@@ -100,7 +100,7 @@ class ProjectLabelRequest(ProjectLabelOptions):
     @model_validator(mode="after")
     def validate_sheet(self) -> ProjectLabelRequest:
         if not self.stock_is_complete():
-            return self  # layout_only_for_custom / roll_only_for_roll report this one
+            return self  # Reported by the stock validators
         problem = sheet_request_problem(
             self.resolved_template(), len(self.items), self.starting_position, self.format, self.dpi, self.template
         )

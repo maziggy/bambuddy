@@ -103,6 +103,20 @@ describe('"Print label after saving" in the Add spool dialog (#3612)', () => {
     expect(await screen.findByTestId('auto-print-label')).toBeChecked();
   });
 
+  it('uses the saved IPP size for a newly created spool', async () => {
+    store.set('bambuddy.autoPrintLabel', '1');
+    mApi.getSettings.mockResolvedValue({
+      label_printer_configured: true, label_printer_type: 'ipp', label_printer_ipp_size: '50x30',
+    });
+    openCreate();
+    await screen.findByTestId('auto-print-label');
+    fireEvent.click(screen.getByRole('button', { name: /^Add Spool$/ }));
+    await waitFor(() => expect(mApi.printLabelsToPrinter).toHaveBeenCalledTimes(1));
+    expect(mApi.printLabelsToPrinter.mock.calls[0][1]).toMatchObject({
+      spool_ids: [99], template: 'ipp', ipp_size: '50x30', monochrome: true,
+    });
+  });
+
   it('prints one roll label for the created spool with the configured tape', async () => {
     store.set('bambuddy.autoPrintLabel', '1');
     openCreate();

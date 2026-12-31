@@ -2967,6 +2967,7 @@ export default {
       description: 'Imprime las etiquetas de las bobinas directamente en una impresora de etiquetas de red, sin PDF. Una vez configurada, el diálogo de etiquetas y el de añadir bobina ofrecen imprimir.',
       type: 'Tipo de impresora',
       typeOff: 'Desactivada',
+      checkIpp: 'Comprobar compatibilidad con PDF y tamaños de etiquetas',
       typeBrotherQl: 'Brother QL (red)',
       host: 'Dirección',
       hostPlaceholder: '192.168.1.50 o impresora-etiquetas.local',

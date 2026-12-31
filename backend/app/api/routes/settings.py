@@ -16,7 +16,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.app.api.routes._label_printer_helpers import deliver_job_http, load_label_printer_config
+from backend.app.api.routes._label_printer_helpers import (
+    deliver_job_http,
+    label_printer_http_error,
+    load_label_printer_config,
+)
 from backend.app.core.auth import (
     RequestPrinterScope,
     RequireAdminIfAuthEnabled,
@@ -42,7 +46,8 @@ from backend.app.schemas.settings import (
     LabelPrinterTestRequest,
 )
 from backend.app.services import camera_light
-from backend.app.services.label_printers.base import get_driver
+from backend.app.services.label_printers.base import LabelPrinterConfig, LabelPrinterError, get_driver
+from backend.app.services.label_printers.ipp import discover, parse_uri
 from backend.app.services.secret_fields import SETTINGS_SECRETS, SecretConfigError, mask_fields, merge_partial
 
 logger = logging.getLogger(__name__)
@@ -370,9 +375,11 @@ async def _build_settings_response(db: AsyncSession, is_api_key: bool = False, m
     # An empty saved model or tape shows the default (the select would be blank otherwise).
     settings_dict["label_printer_model"] = settings_dict["label_printer_model"].strip() or "QL-820NWB"
     settings_dict["label_printer_tape"] = settings_dict["label_printer_tape"].strip() or "50"
-    # Derived (#3612): type and host set. Not stored, not writable.
+    # Derive readiness from the active driver only. Both drivers retain their settings.
     settings_dict["label_printer_configured"] = bool(
-        settings_dict["label_printer_type"].strip() and settings_dict["label_printer_host"].strip()
+        settings_dict["label_printer_ipp_uri"].strip() and settings_dict["label_printer_ipp_size"].strip()
+        if settings_dict["label_printer_type"].strip() == "ipp"
+        else settings_dict["label_printer_type"].strip() and settings_dict["label_printer_host"].strip()
     )
 
     # ldap_bind_password is never returned to any caller (mask=False is
@@ -655,6 +662,25 @@ async def update_settings(
     return await _build_settings_response(db, is_api_key=False)
 
 
+@router.post("/label-printer/ipp-media")
+async def ipp_media(
+    body: LabelPrinterTestRequest,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
+):
+    """Check that the queue accepts PDF and list its stock without printing."""
+    if not body.ipp_uri:
+        raise HTTPException(400, "An IPP printer URI is required")
+    host, port = parse_uri(body.ipp_uri)
+    config = LabelPrinterConfig("ipp", host, port, ipp_uri=body.ipp_uri)
+    try:
+        sizes = await asyncio.wait_for(asyncio.to_thread(discover, config), 10)
+    except TimeoutError as exc:
+        raise HTTPException(504, "IPP printer did not answer") from exc
+    except LabelPrinterError as exc:
+        raise label_printer_http_error(exc, config, reveal_address=True) from exc
+    return {"sizes": list(sizes)}
+
+
 @router.post("/label-printer/test")
 async def test_label_printer(
     body: LabelPrinterTestRequest | None = None,
@@ -910,7 +936,12 @@ async def get_ui_flags(
     # checkbox), not where it is: the address stays behind settings:read (#3612).
     flags["label_printer_configured"] = bool(dumped.get("label_printer_configured"))
     # The tape id is not secret: the label dialog needs it to enable Print.
-    flags["label_printer_tape"] = dumped.get("label_printer_tape", "") if flags["label_printer_configured"] else ""
+    ipp = dumped.get("label_printer_type") == "ipp"
+    flags["label_printer_tape"] = (
+        dumped.get("label_printer_tape", "") if flags["label_printer_configured"] and not ipp else ""
+    )
+    if ipp and flags["label_printer_configured"]:
+        flags["label_printer_ipp_size"] = dumped.get("label_printer_ipp_size", "")
     return flags
 
 

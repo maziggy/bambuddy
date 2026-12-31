@@ -2919,6 +2919,7 @@ export default {
       description: 'Imprimez les étiquettes de bobines directement sur une imprimante d\'étiquettes réseau, sans PDF. Une fois configurée, la fenêtre des étiquettes et celle d\'ajout de bobine proposent l\'impression.',
       type: 'Type d\'imprimante',
       typeOff: 'Désactivée',
+      checkIpp: 'Vérifier la prise en charge des PDF et les formats d’étiquettes',
       typeBrotherQl: 'Brother QL (réseau)',
       host: 'Adresse',
       hostPlaceholder: '192.168.1.50 ou imprimante-etiquettes.local',

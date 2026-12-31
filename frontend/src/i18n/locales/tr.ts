@@ -2968,6 +2968,7 @@ export default {
       description: 'Makara etiketlerini PDF olmadan doğrudan ağdaki bir etiket yazıcısına yazdırın. Kurulumdan sonra etiket penceresi ve makara ekleme penceresi yazdırmayı sunar.',
       type: 'Yazıcı türü',
       typeOff: 'Kapalı',
+      checkIpp: 'PDF desteğini ve etiket boyutlarını kontrol et',
       typeBrotherQl: 'Brother QL (ağ)',
       host: 'Adres',
       hostPlaceholder: '192.168.1.50 veya etiket-yazicisi.local',

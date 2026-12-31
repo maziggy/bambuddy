@@ -3016,6 +3016,7 @@ export default {
       description: 'Skriv ut spoletiketter direkt på en etikettskrivare i nätverket, utan PDF. När den är inställd erbjuder etikettdialogen och dialogen Lägg till spole utskrift.',
       type: 'Skrivartyp',
       typeOff: 'Av',
+      checkIpp: 'Kontrollera PDF-stöd och etikettstorlekar',
       typeBrotherQl: 'Brother QL (nätverk)',
       host: 'Adress',
       hostPlaceholder: '192.168.1.50 eller etikettskrivare.local',

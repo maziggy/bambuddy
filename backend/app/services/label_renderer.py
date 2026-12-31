@@ -1272,8 +1272,15 @@ class RollLayout:
         return None
 
 
+@dataclass(frozen=True)
+class IppLayout:
+    """One exact-size PDF page per label. The queue handles margins and orientation."""
+
+    label_size_mm: tuple[float, float]
+
+
 # A built-in template name, or a sheet or roll layout supplied at run time.
-Template = TemplateName | SheetLayout | RollLayout
+Template = TemplateName | SheetLayout | RollLayout | IppLayout
 
 # (label_w_mm, label_h_mm) for single-label-per-page templates.
 _SINGLE_LABEL_SIZES_MM: dict[str, tuple[float, float]] = {
@@ -1292,7 +1299,7 @@ _SHEET_TEMPLATES: dict[str, SheetLayout] = {
 
 
 def _sheet_layout(template: Template) -> SheetLayout | None:
-    if isinstance(template, RollLayout):
+    if isinstance(template, (RollLayout, IppLayout)):
         return None
     if isinstance(template, SheetLayout):
         return template
@@ -1300,6 +1307,9 @@ def _sheet_layout(template: Template) -> SheetLayout | None:
 
 
 def _template_title(template: Template) -> str:
+    if isinstance(template, IppLayout):
+        w, h = template.label_size_mm
+        return f"IPP {w:g} × {h:g} mm"
     if isinstance(template, RollLayout):
         spec = TAPES[template.tape]
         if spec.media_length_mm:
@@ -1317,7 +1327,7 @@ def _label_page_size(template: Template, whole_dots: bool, dpi: int) -> tuple[fl
     always was, so a label is never lower or narrower than the size its layout
     is chosen by. A sheet's cell keeps its size, which is what the sheet prints."""
     w, h = (side_mm * mm for side_mm in label_size_mm(template))
-    if not whole_dots or get_sheet_capacity(template) is not None:
+    if isinstance(template, IppLayout) or not whole_dots or get_sheet_capacity(template) is not None:
         return w, h
     dot = 72 / dpi
     # The small subtraction keeps a whole number of dots from being rounded up.
@@ -1325,7 +1335,7 @@ def _label_page_size(template: Template, whole_dots: bool, dpi: int) -> tuple[fl
 
 
 def _render_single_label_pdf(
-    template: TemplateName | RollLayout,
+    template: TemplateName | RollLayout | IppLayout,
     data_list: Sequence[Any],
     monochrome: bool = False,
     fields: frozenset[Any] = DEFAULT_LABEL_FIELDS,
@@ -1351,7 +1361,7 @@ def _render_single_label_pdf(
 def label_size_mm(template: Template) -> tuple[float, float]:
     """(width, height) of one label of ``template`` — a sheet's cell size, or a
     roll label's length and the tape's printable width."""
-    if isinstance(template, RollLayout):
+    if isinstance(template, (RollLayout, IppLayout)):
         return template.label_size_mm
     if isinstance(template, SheetLayout):
         return template.label_w_mm, template.label_h_mm
@@ -1468,8 +1478,8 @@ def render_labels(
     which doesn't know its printer.
     """
     kind = {"draw": draw, "subject": subject, "dpi": dpi}
-    if isinstance(template, RollLayout):
-        problem = template.problem()
+    if isinstance(template, (RollLayout, IppLayout)):
+        problem = template.problem() if isinstance(template, RollLayout) else None
         if problem:
             raise ValueError(problem)
         if starting_position != 1:
@@ -1578,6 +1588,7 @@ __all__ = [
     "PageSize",
     "ROLL_MAX_LENGTH_MM",
     "ROLL_MIN_LENGTH_MM",
+    "IppLayout",
     "RollLayout",
     "sheet_page_count",
     "SheetLayout",

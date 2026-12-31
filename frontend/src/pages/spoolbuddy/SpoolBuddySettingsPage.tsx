@@ -432,7 +432,17 @@ function ScanStartWeight({ device }: { device: SpoolBuddyDevice }) {
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const resultTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const latestRef = useRef(0);
+  const mountedRef = useRef(true);
   const grams = draft ?? device.scan_start_weight;
+
+  // A save that ends after leaving the page shows nothing, and no timer outlives the page.
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      clearTimeout(resultTimerRef.current);
+    };
+  }, []);
 
   const showResult = (value: 'saved' | 'failed', ms: number) => {
     setResult(value);
@@ -456,7 +466,7 @@ function ScanStartWeight({ device }: { device: SpoolBuddyDevice }) {
         saved = false;
       }
       // Tapped again meanwhile: that save settles it.
-      if (latestRef.current !== attempt) return;
+      if (latestRef.current !== attempt || !mountedRef.current) return;
       setDraft(null);
       if (saved) showResult('saved', 1500);
       else showResult('failed', 5000);

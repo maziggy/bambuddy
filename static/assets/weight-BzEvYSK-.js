@@ -1,0 +1,1 @@
+import{n as e}from"./number-TKLIofSh.js";function t(t){if(t>=1e6){let n=t/1e6;return`${n%1==0?e(n,0):e(n,1)}t`}if(t>=1e3){let n=t/1e3;return`${n%1==0?e(n,0):e(n,1)}kg`}return`${Math.round(t)}g`}export{t};

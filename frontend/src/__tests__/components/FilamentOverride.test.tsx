@@ -1021,14 +1021,14 @@ describe('FilamentOverride inventory group (#3590)', () => {
     expect(onForce).not.toHaveBeenCalled();
   });
 
-  it('formats the stock hint in the UI language', async () => {
-    const { default: i18n } = await import('../../i18n');
-    await i18n.changeLanguage('de');
+  it('formats the stock hint in the chosen number format (#4189)', async () => {
+    const { setNumberFormat } = await import('../../utils/number');
+    setNumberFormat('comma');
     try {
       renderInv([inv()]);
       expect(openPicker().some((r) => (r.textContent ?? '').includes('1,4 kg'))).toBe(true);
     } finally {
-      await i18n.changeLanguage('en');
+      setNumberFormat('system');
     }
   });
 
@@ -1060,4 +1060,3 @@ describe('FilamentOverride — mixed filaments (#3901)', () => {
     expect(screen.getAllByRole('combobox')).toHaveLength(1);
   });
 });
-

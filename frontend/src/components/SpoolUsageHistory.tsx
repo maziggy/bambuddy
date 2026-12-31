@@ -7,6 +7,7 @@ import { Button } from './Button';
 import { useToast } from '../contexts/ToastContext';
 import { parseUTCDate } from '../utils/date';
 import { ownRecords } from '../utils/usageHistory';
+import { formatNumber } from '../utils/number';
 function formatDate(dateStr: string): string {
   const date = parseUTCDate(dateStr);
   if (!date) return '';
@@ -95,7 +96,7 @@ export function SpoolUsageHistory({ spoolId, spoolman = false, createdAt = null 
               )}
             </div>
             <div className="flex items-center gap-2 flex-shrink-0 ml-2">
-              <span className="text-white font-medium">{record.weight_used.toFixed(1)}g</span>
+              <span className="text-white font-medium">{formatNumber(record.weight_used, 1)}g</span>
               <span className="text-bambu-gray">({record.percent_used}%)</span>
               <span className={STATUS_COLORS[record.status] || 'text-bambu-gray'}>
                 {record.status}

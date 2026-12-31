@@ -278,6 +278,9 @@ class AppSettings(BaseModel):
     # Date/time display format
     date_format: str = Field(default="system", description="Date format: system, us, eu, iso")
     time_format: str = Field(default="system", description="Time format: system, 12h, 24h")
+    # How costs, weights and other amounts are written (#4189): system = the browser's locale,
+    # dot = 1,234.56, comma = 1.234,56, space = 1 234,56. CSV exports and the API keep plain numbers.
+    number_format: str = Field(default="system", description="Number format: system, dot, comma, space")
 
     # Default printer for operations
     default_printer_id: int | None = Field(default=None, description="Default printer ID for uploads, reprints, etc.")
@@ -960,6 +963,7 @@ class AppSettingsUpdate(BaseModel):
     per_printer_mapping_expanded: bool | None = None
     date_format: str | None = None
     time_format: str | None = None
+    number_format: str | None = Field(default=None, pattern="^(system|dot|comma|space)$")
     default_printer_id: int | None = None
     pipeline_max_copies: int | None = None
     virtual_printer_archive_name_source: str | None = None

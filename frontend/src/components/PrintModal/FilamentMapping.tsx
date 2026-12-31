@@ -19,6 +19,7 @@ import { useUiSettings } from '../../hooks/useUiSettings';
 import { useFilamentPolicies } from '../../hooks/useFilamentPolicies';
 import { filamentName } from '../../utils/filamentScope';
 import { formatRackHotend } from '../../utils/rackHotend';
+import { formatNumber } from '../../utils/number';
 
 /**
  * Filament mapping UI for comparing required filaments with loaded AMS slots.
@@ -702,12 +703,12 @@ export function FilamentMapping({
           <div className="text-xs text-bambu-gray">
             {t('printModal.totalCost')}{' '}
             <span className="text-white">
-              {totalCost > 0 || hasAnyCost ? `${currencySymbol}${totalCost.toFixed(2)}` : 'N/A'}
+              {totalCost > 0 || hasAnyCost ? `${currencySymbol}${formatNumber(totalCost, 2)}` : 'N/A'}
             </span>
             {quantity > 1 && totalCost > 0 && (
               <span className="ml-2">
                 {t('printModal.totalCostForQuantity', 'total: {{cost}}', {
-                  cost: `${currencySymbol}${budgetCheckCost.toFixed(2)}`,
+                  cost: `${currencySymbol}${formatNumber(budgetCheckCost, 2)}`,
                 })}
               </span>
             )}

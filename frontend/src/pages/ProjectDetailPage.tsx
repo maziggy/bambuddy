@@ -66,10 +66,11 @@ import {
 } from '../utils/projectFileProgress';
 import { NumberInput } from '../components/NumberInput';
 import { useUiSettings } from '../hooks/useUiSettings';
+import { formatNumber } from '../utils/number';
 
 function formatFilament(grams: number): string {
   if (grams >= 1000) {
-    return `${(grams / 1000).toFixed(2)}kg`;
+    return `${formatNumber(grams / 1000, 2)}kg`;
   }
   return `${Math.round(grams)}g`;
 }
@@ -749,7 +750,7 @@ export function ProjectDetailPage() {
                 </div>
                 <div className="flex justify-between mt-1">
                   <span className="text-xs text-bambu-gray/70">
-                    {t('projectDetail.progress.percentComplete', { percent: platesProgressPercent.toFixed(0) })}
+                    {t('projectDetail.progress.percentComplete', { percent: formatNumber(platesProgressPercent, 0) })}
                   </span>
                   {stats?.remaining_prints != null && stats.remaining_prints > 0 && (
                     <span className="text-xs text-bambu-gray/70">
@@ -779,7 +780,7 @@ export function ProjectDetailPage() {
                 </div>
                 <div className="flex justify-between mt-1">
                   <span className="text-xs text-bambu-gray/70">
-                    {t('projectDetail.progress.percentComplete', { percent: partsProgressPercent.toFixed(0) })}
+                    {t('projectDetail.progress.percentComplete', { percent: formatNumber(partsProgressPercent, 0) })}
                   </span>
                   {stats?.remaining_parts != null && stats.remaining_parts > 0 && (
                     <span className="text-xs text-bambu-gray/70">
@@ -915,7 +916,7 @@ export function ProjectDetailPage() {
                   <div>
                     <p className="text-xs text-bambu-gray uppercase">{t('projectDetail.cost.totalCost')}</p>
                     <p className="text-lg font-semibold text-bambu-green">
-                      {currency}{rollupCost.toFixed(2)}
+                      {currency}{formatNumber(rollupCost, 2)}
                     </p>
                   </div>
                 );
@@ -927,7 +928,7 @@ export function ProjectDetailPage() {
                   <span className="text-sm text-bambu-gray">{t('projectDetail.rollup.progress')}</span>
                   <span className="text-sm font-medium text-white">
                     {t('projectDetail.rollup.percentComplete', {
-                      percent: project.rollup_stats.progress_percent.toFixed(0),
+                      percent: formatNumber(project.rollup_stats.progress_percent, 0),
                     })}
                   </span>
                 </div>
@@ -961,17 +962,17 @@ export function ProjectDetailPage() {
               <div>
                 <p className="text-xs text-bambu-gray uppercase">{t('projectDetail.cost.filamentCost')}</p>
                 <p className="text-lg font-semibold text-white">
-                  {currency}{stats.estimated_cost.toFixed(2)}
+                  {currency}{formatNumber(stats.estimated_cost, 2)}
                 </p>
               </div>
               {stats.total_energy_kwh > 0 && (
                 <div>
                   <p className="text-xs text-bambu-gray uppercase">{t('projectDetail.cost.energy')}</p>
                   <p className="text-lg font-semibold text-white">
-                    {stats.total_energy_kwh.toFixed(3)} kWh
+                    {formatNumber(stats.total_energy_kwh, 3)} kWh
                     {stats.total_energy_cost > 0 && (
                       <span className="text-sm text-bambu-gray ml-1">
-                        ({currency}{stats.total_energy_cost.toFixed(2)})
+                        ({currency}{formatNumber(stats.total_energy_cost, 2)})
                       </span>
                     )}
                   </p>
@@ -981,7 +982,7 @@ export function ProjectDetailPage() {
                 <div>
                   <p className="text-xs text-bambu-gray uppercase">{t('projectDetail.cost.wear')}</p>
                   <p className="text-lg font-semibold text-white">
-                    {currency}{stats.total_wear_cost.toFixed(2)}
+                    {currency}{formatNumber(stats.total_wear_cost, 2)}
                   </p>
                 </div>
               )}
@@ -992,7 +993,7 @@ export function ProjectDetailPage() {
                   <div>
                     <p className="text-xs text-bambu-gray uppercase">{t('projectDetail.cost.totalCost')}</p>
                     <p className="text-lg font-semibold text-bambu-green">
-                      {currency}{totalCost.toFixed(2)}
+                      {currency}{formatNumber(totalCost, 2)}
                     </p>
                     {stats.bom_cost > 0 && (
                       <p className="text-xs text-bambu-gray/70">{t('projectDetail.cost.includesBom')}</p>
@@ -1007,10 +1008,10 @@ export function ProjectDetailPage() {
                   <div>
                     <p className="text-xs text-bambu-gray uppercase">{t('projectDetail.cost.budget')}</p>
                     <p className="text-sm text-bambu-gray">
-                      {t('projectDetail.cost.total')}: <span className="text-white font-semibold">{currency}{project.budget.toFixed(2)}</span>
+                      {t('projectDetail.cost.total')}: <span className="text-white font-semibold">{currency}{formatNumber(project.budget, 2)}</span>
                     </p>
                     <p className={`text-sm ${remaining >= 0 ? 'text-bambu-green' : 'text-red-700 dark:text-red-400'}`}>
-                      {t('projectDetail.cost.remaining')}: <span className="font-semibold">{currency}{remaining.toFixed(2)}</span>
+                      {t('projectDetail.cost.remaining')}: <span className="font-semibold">{currency}{formatNumber(remaining, 2)}</span>
                     </p>
                   </div>
                 );
@@ -1069,10 +1070,10 @@ export function ProjectDetailPage() {
                       <span className="hidden md:inline">{formatFilament(child.total_filament_grams)}</span>
                     )}
                     {child.total_cost > 0 && (
-                      <span className="hidden md:inline">{currency}{child.total_cost.toFixed(2)}</span>
+                      <span className="hidden md:inline">{currency}{formatNumber(child.total_cost, 2)}</span>
                     )}
                     {child.progress_percent !== null && (
-                      <span>{child.progress_percent.toFixed(0)}%</span>
+                      <span>{formatNumber(child.progress_percent, 0)}%</span>
                     )}
                   </div>
                 </Link>
@@ -1565,7 +1566,7 @@ export function ProjectDetailPage() {
                             </p>
                             {item.unit_price !== null && (
                               <span className="text-xs text-bambu-green whitespace-nowrap">
-                                {currency}{(item.unit_price * item.quantity_needed).toFixed(2)}
+                                {currency}{formatNumber(item.unit_price * item.quantity_needed, 2)}
                               </span>
                             )}
                           </div>
@@ -1633,7 +1634,7 @@ export function ProjectDetailPage() {
                 <div className="pt-2 mt-2 border-t border-bambu-dark-tertiary flex justify-between text-sm">
                   <span className="text-bambu-gray">{t('projectDetail.bom.totalCost')}</span>
                   <span className="text-white font-medium">
-                    {currency}{stats.bom_cost.toFixed(2)}
+                    {currency}{formatNumber(stats.bom_cost, 2)}
                   </span>
                 </div>
               )}

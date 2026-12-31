@@ -197,7 +197,17 @@ scan_pip_audit() {
         echo "SKIP: 'pip-audit' not found. Install: pip install pip-audit"
         return 2
     fi
-    pip-audit --desc on 2>&1
+    # pip-audit audits the Python it runs in. Installed with pipx or uv tool,
+    # that is its own environment, not Bambuddy's: point it at the project venv.
+    local py="${VIRTUAL_ENV:-}/bin/python"
+    [ -x "$py" ] || py="$PROJECT_ROOT/venv/bin/python"
+    [ -x "$py" ] || py="$PROJECT_ROOT/.venv/bin/python"
+    if [ ! -x "$py" ]; then
+        echo "SKIP: no project venv found (venv/ or .venv/); create it first"
+        return 2
+    fi
+    echo "Auditing $py"
+    PIPAPI_PYTHON_LOCATION="$py" pip-audit --desc on 2>&1
 }
 
 scan_npm_audit() {

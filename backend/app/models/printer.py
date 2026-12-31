@@ -20,6 +20,8 @@ class Printer(Base):
     location: Mapped[str | None] = mapped_column(String(100))  # Group/location name
     nozzle_count: Mapped[int] = mapped_column(default=1)  # 1 or 2, auto-detected from MQTT
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Why the printer is in maintenance mode (#3800). NULL whenever is_active is set.
+    maintenance_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
     auto_archive: Mapped[bool] = mapped_column(Boolean, default=True)
     print_hours_offset: Mapped[float] = mapped_column(Float, default=0.0)  # Baseline hours to add
     # What an hour of printing costs in wear on this machine (#694). Empty or 0

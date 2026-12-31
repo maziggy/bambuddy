@@ -21,6 +21,7 @@ import { ConfirmModal } from './ConfirmModal';
 import { parseUTCDate } from '../utils/date';
 import { csvCell } from '../utils/csvCell';
 import { ownRecords, timeOf } from '../utils/usageHistory';
+import { formatNumber } from '../utils/number';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -845,7 +846,7 @@ function UsageChart({ forecasts, days: maxDays, onDaysChange }: {
             tick={{ fill: '#6B7280', fontSize: 10 }}
             axisLine={false}
             tickLine={false}
-            tickFormatter={(v: number) => v >= 1000 ? `${(v / 1000).toFixed(1)}kg` : `${v}g`}
+            tickFormatter={(v: number) => v >= 1000 ? `${formatNumber(v / 1000, 1)}kg` : `${v}g`}
             width={48}
           />
           <Tooltip
@@ -1054,7 +1055,7 @@ function ForecastRow({
         {/* Rate */}
         <td className="px-4 py-3">
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-sm text-white">{f.dailyRateG !== null ? `${f.dailyRateG.toFixed(1)}g/d` : '—'}</span>
+            <span className="text-sm text-white">{f.dailyRateG !== null ? `${formatNumber(f.dailyRateG, 1)}g/d` : '—'}</span>
             {tierBadge}
           </div>
         </td>
@@ -1569,7 +1570,7 @@ function ShoppingListPanel({
                     {/* Weight */}
                     <td className="px-4 py-2.5">
                       <span className="text-sm text-white">
-                        {totalWeightG >= 1000 ? `${(totalWeightG / 1000).toFixed(1)}kg` : `${totalWeightG}g`}
+                        {totalWeightG >= 1000 ? `${formatNumber(totalWeightG / 1000, 1)}kg` : `${totalWeightG}g`}
                       </span>
                     </td>
                     {/* Lead time */}
@@ -1745,7 +1746,7 @@ function CartLogisticsRow({
           <span className="font-medium">{t('forecast.stockBreakIn', { days: stockBreaksAt })}</span>
           {' '}{t('forecast.stockRunsOutBefore', { lt: f!.effectiveLeadTimeDays })}
           {f!.dailyRateG !== null && (
-            <span> {t('forecast.atRate', { rate: f!.dailyRateG.toFixed(1) })}{' '}
+            <span> {t('forecast.atRate', { rate: formatNumber(f!.dailyRateG, 1) })}{' '}
               <span className="font-semibold">{t('forecast.moreSpools', { count: Math.ceil((f!.dailyRateG * f!.effectiveLeadTimeDays - f!.totalRemainingG) / ((f!.totalLabelG / (f!.totalSpools || 1)) || 1000)) })}</span>
               {' '}{t('forecast.bridgeGap')}
             </span>
@@ -1817,7 +1818,7 @@ function CartLogisticsRow({
                 tick={{ fill: '#6B7280', fontSize: 9 }}
                 axisLine={false}
                 tickLine={false}
-                tickFormatter={(v: number) => v >= 1000 ? `${(v / 1000).toFixed(1)}kg` : `${v}g`}
+                tickFormatter={(v: number) => v >= 1000 ? `${formatNumber(v / 1000, 1)}kg` : `${v}g`}
                 width={44}
               />
               <Tooltip
@@ -1869,7 +1870,7 @@ function CartLogisticsRow({
                 strokeWidth={1.5}
                 strokeDasharray="4 3"
                 strokeOpacity={0.9}
-                label={{ value: t('forecast.chartArrives', { amount: chartData.arrivalG >= 1000 ? `${(chartData.arrivalG / 1000).toFixed(1)}kg` : `${Math.round(chartData.arrivalG)}g`, days: chartData.lt }), position: 'insideTopLeft', fill: '#3B82F6', fontSize: 9 }}
+                label={{ value: t('forecast.chartArrives', { amount: chartData.arrivalG >= 1000 ? `${formatNumber(chartData.arrivalG / 1000, 1)}kg` : `${Math.round(chartData.arrivalG)}g`, days: chartData.lt }), position: 'insideTopLeft', fill: '#3B82F6', fontSize: 9 }}
               />
               {/* Stock break — only shown when stock hits zero before arrival */}
               {stockBreaksAt !== null && (
@@ -1985,7 +1986,7 @@ function AddToCartModal({
                 <div className="flex items-center gap-2 px-3 py-2 bg-bambu-dark-tertiary/50 rounded-lg">
                   <span className="text-xs text-bambu-gray">≈</span>
                   <span className="text-sm font-semibold text-bambu-green">{t('forecast.spoolCount', { count: spoolsForDuration ?? 0 })}</span>
-                  <span className="text-xs text-bambu-gray">{t('forecast.atDailyRate', { rate: f.dailyRateG.toFixed(1) })}</span>
+                  <span className="text-xs text-bambu-gray">{t('forecast.atDailyRate', { rate: formatNumber(f.dailyRateG, 1) })}</span>
                 </div>
               ) : (
                 <div className="text-xs text-yellow-700 dark:text-yellow-400 px-1">{t('forecast.noUsageQty')}</div>

@@ -4,12 +4,14 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, act } from '@testing-library/react';
+import { render, screen, act, waitFor } from '@testing-library/react';
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { SpoolBuddyLayout } from '../../../components/spoolbuddy/SpoolBuddyLayout';
 import { ToastProvider } from '../../../contexts/ToastContext';
+import { api } from '../../../api/client';
+import { getNumberLocale, setNumberFormat } from '../../../utils/number';
 
 // The kiosk runs signed in; these tests render it without the auth provider.
 vi.mock('../../../contexts/AuthContext', async (importOriginal) => {
@@ -77,6 +79,16 @@ function renderLayout() {
 }
 
 describe('SpoolBuddyLayout', () => {
+  it('applies the chosen number format to the kiosk pages (#4189)', async () => {
+    vi.mocked(api.getSettings).mockResolvedValueOnce({ time_format: 'system', language: 'en', number_format: 'comma' } as never);
+    try {
+      renderLayout();
+      await waitFor(() => expect(getNumberLocale()).toBe('de-DE'));
+    } finally {
+      setNumberFormat('system');
+    }
+  });
+
   it('says so in the status bar when a scanned tag could not be looked up', async () => {
     renderLayout();
 

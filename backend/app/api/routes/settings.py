@@ -773,6 +773,7 @@ _UI_PREFERENCE_FIELDS: tuple[str, ...] = (
     "camera_view_mode",
     "time_format",
     "date_format",
+    "number_format",
     "drying_presets",
     "ams_humidity_thresholds",
     "ams_humidity_good",

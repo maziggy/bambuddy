@@ -312,6 +312,26 @@ class TestSettingsAPI:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    async def test_number_format_defaults_to_system_and_can_be_updated(self, async_client: AsyncClient):
+        """The number format (#4189): the browser's locale until one is chosen."""
+        assert (await async_client.get("/api/v1/settings/")).json()["number_format"] == "system"
+        response = await async_client.put("/api/v1/settings/", json={"number_format": "comma"})
+
+        assert response.status_code == 200
+        assert response.json()["number_format"] == "comma"
+        prefs = await async_client.get("/api/v1/settings/ui-preferences")
+        assert prefs.json()["number_format"] == "comma"
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_number_format_refuses_unknown_values(self, async_client: AsyncClient):
+        response = await async_client.put("/api/v1/settings/", json={"number_format": "de-DE"})
+
+        assert response.status_code == 422
+        assert (await async_client.get("/api/v1/settings/")).json()["number_format"] == "system"
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     async def test_update_filament_cost(self, async_client: AsyncClient):
         """Verify default filament cost can be updated."""
         response = await async_client.put("/api/v1/settings/", json={"default_filament_cost": 30.0})

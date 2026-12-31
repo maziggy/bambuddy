@@ -10,6 +10,7 @@ import { useToast } from '../contexts/ToastContext';
 import { useAuth } from '../contexts/AuthContext';
 import { formatDate, formatDuration } from '../utils/date';
 import { formatFileSize } from '../utils/file';
+import { formatNumber } from '../utils/number';
 
 interface LibraryFileDetailsModalProps {
   file: LibraryFileListItem;
@@ -150,7 +151,7 @@ export function LibraryFileDetailsModal({ file, canEdit, onClose }: LibraryFileD
     facts.push({ label: t('fileManager.details.printTime'), value: formatDuration(details.print_time_seconds) });
   }
   if (details?.filament_used_grams) {
-    facts.push({ label: t('fileManager.details.filament'), value: `${details.filament_used_grams.toFixed(1)} g` });
+    facts.push({ label: t('fileManager.details.filament'), value: `${formatNumber(details.filament_used_grams, 1)} g` });
   }
   if (details?.sliced_for_model) facts.push({ label: t('fileManager.details.slicedFor'), value: details.sliced_for_model });
   if (details?.source_url) {

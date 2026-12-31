@@ -6164,6 +6164,10 @@ async def _run_migrations(conn):
     # Nullable: without one the normal rate covers abrasive filament too.
     await _safe_execute(conn, f"ALTER TABLE printers ADD COLUMN abrasive_wear_cost_per_hour {float_type}")
 
+    # Migration: why a printer is in maintenance mode (#3800). Nullable: the
+    # reason is optional, and printers already in maintenance have none.
+    await _safe_execute(conn, "ALTER TABLE printers ADD COLUMN maintenance_reason VARCHAR(200)")
+
     # Migration: a printer's place in the pick order of "Any model" jobs (#2915).
     # Nullable: no printer has one until the order setting is "priority" and one is set.
     await _safe_execute(conn, "ALTER TABLE printers ADD COLUMN dispatch_priority INTEGER")

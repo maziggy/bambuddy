@@ -6,6 +6,7 @@ import { ExternalLink, Loader2, Search, ShoppingCart, Unlink } from 'lucide-reac
 import { api, ApiError } from '../../api/client';
 import type { ThreeDfpFilament, ThreeDfpStore } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
+import { getNumberLocale } from '../../utils/number';
 
 /** The filament's page on 3DFP, for a spool linked by someone else whose own
  *  account isn't connected (no API call needed). */
@@ -35,7 +36,7 @@ function Swatch({ rgb }: { rgb: string | null }) {
  * filament the spool is linked to.
  */
 export function ThreeDfpSection({ filamentId, onApply, onUnlink }: ThreeDfpSectionProps) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { hasPermission } = useAuth();
   const canLookup = hasPermission('threedfp:auth');
@@ -115,7 +116,7 @@ export function ThreeDfpSection({ filamentId, onApply, onUnlink }: ThreeDfpSecti
     if (store.price == null) return null;
     try {
       return store.currency
-        ? new Intl.NumberFormat(i18n.language, { style: 'currency', currency: store.currency }).format(store.price)
+        ? new Intl.NumberFormat(getNumberLocale(), { style: 'currency', currency: store.currency }).format(store.price)
         : String(store.price);
     } catch {
       return `${store.price} ${store.currency ?? ''}`.trim();

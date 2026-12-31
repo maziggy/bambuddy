@@ -10,6 +10,7 @@ import { getAuthToken, setAuthToken } from '../../api/client';
 import { http, HttpResponse } from 'msw';
 import { server } from '../mocks/server';
 import { SIDEBAR_HIDDEN_SYSTEM_ITEMS_KEY, SIDEBAR_ORDER_KEY } from '../../utils/sidebarLayout';
+import { formatNumber, getNumberLocale, setNumberFormat } from '../../utils/number';
 
 describe('Layout', () => {
   beforeEach(() => {
@@ -89,6 +90,22 @@ describe('Layout', () => {
       });
       expect(files.textContent).toContain('3');
       expect(document.querySelector('a[href="/archives"]')?.textContent).not.toContain('3');
+    });
+  });
+
+  describe('number format (#4189)', () => {
+    afterEach(() => setNumberFormat('system'));
+
+    it('applies the chosen number format to the pages below it', async () => {
+      server.use(
+        http.get('/api/v1/settings/', () =>
+          HttpResponse.json({ check_updates: false, check_printer_firmware: false, auto_archive: true, number_format: 'comma' }),
+        ),
+      );
+      render(<Layout />);
+
+      await waitFor(() => expect(getNumberLocale()).toBe('de-DE'));
+      expect(formatNumber(12345.6, 2)).toBe('12.345,60');
     });
   });
 

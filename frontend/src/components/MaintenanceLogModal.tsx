@@ -12,6 +12,7 @@ import { maintenanceTypeLabel } from '../utils/maintenanceTypeNames';
 import { useToast } from '../contexts/ToastContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useUiSettings } from '../hooks/useUiSettings';
+import { formatNumber } from '../utils/number';
 
 const PAGE_SIZE = 50;
 
@@ -250,7 +251,7 @@ function LogEntryRow({ entry, timeFormat, onDelete }: LogEntryRowProps) {
       </div>
       <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-bambu-gray">
         {entry.performed_by_username && <span>{t('maintenance.performedBy', { user: entry.performed_by_username })}</span>}
-        <span>{t('maintenance.atPrintHours', { hours: entry.hours_at_maintenance.toFixed(1) })}</span>
+        <span>{t('maintenance.atPrintHours', { hours: formatNumber(entry.hours_at_maintenance, 1) })}</span>
       </div>
       {entry.notes && <p className="mt-1.5 text-sm text-white/90 whitespace-pre-wrap break-words">{entry.notes}</p>}
     </li>

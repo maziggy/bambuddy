@@ -10,6 +10,7 @@ import { useToast } from '../contexts/ToastContext';
 import { formatDuration, parseUTCDate } from '../utils/date';
 import { getCurrencySymbol } from '../utils/currency';
 import { useUiSettings } from '../hooks/useUiSettings';
+import { formatNumber } from '../utils/number';
 
 type StatusFilter = 'active' | 'completed' | 'failed' | 'cancelled' | 'all';
 
@@ -272,13 +273,13 @@ function BatchOrderCard({
             <Coins className="w-3 h-3" />
             <span>
               {t('queue.batchOrders.costSoFar', {
-                amount: `${currency} ${batch.actual_cost.toFixed(2)}`,
+                amount: `${currency} ${formatNumber(batch.actual_cost, 2)}`,
               })}
             </span>
             {batch.estimated_remaining_cost != null && batch.estimated_remaining_cost > 0 && (
               <span>
                 {t('queue.batchOrders.costRemaining', {
-                  amount: `${currency} ${batch.estimated_remaining_cost.toFixed(2)}`,
+                  amount: `${currency} ${formatNumber(batch.estimated_remaining_cost, 2)}`,
                 })}
               </span>
             )}
@@ -349,7 +350,7 @@ function PlateRow({
         </span>
       )}
       {plate.actual_cost != null && (
-        <span className="text-bambu-gray tabular-nums">{`${currency} ${plate.actual_cost.toFixed(2)}`}</span>
+        <span className="text-bambu-gray tabular-nums">{`${currency} ${formatNumber(plate.actual_cost, 2)}`}</span>
       )}
       {plate.remaining > 0 && batchStatus !== 'cancelled' && (
         <span className="ml-auto flex items-center gap-2">

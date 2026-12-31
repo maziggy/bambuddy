@@ -49,6 +49,7 @@ import {
 } from '../utils/locationSensorDefaults';
 import { useUiSettings } from '../hooks/useUiSettings';
 import { locationBranchIds } from '../utils/locationLabels';
+import { formatDecimal, formatNumber } from '../utils/number';
 
 type ArchiveFilter = 'active' | 'archived';
 type UsageFilter = 'all' | 'used' | 'new' | 'lowstock';
@@ -176,7 +177,7 @@ function saveColumnConfig(config: ColumnConfig[]) {
 }
 
 function formatWeight(g: number, useKg = false): string {
-  if (useKg && g >= 1000) return `${(g / 1000).toFixed(1)}kg`;
+  if (useKg && g >= 1000) return `${formatNumber(g / 1000, 1)}kg`;
   return `${Math.round(g)}g`;
 }
 
@@ -199,7 +200,7 @@ type TFn = (key: string, opts?: Record<string, unknown>) => string;
 function formatLastDriedDetails(spool: InventorySpool): string {
   const parts: string[] = [];
   if (spool.last_dried_temp != null) parts.push(`${spool.last_dried_temp}°C`);
-  if (spool.last_dried_hours != null) parts.push(`${Number(spool.last_dried_hours.toFixed(1))}h`);
+  if (spool.last_dried_hours != null) parts.push(`${formatDecimal(spool.last_dried_hours, 1)}h`);
   return parts.join(' · ');
 }
 
@@ -540,7 +541,7 @@ const columnCells: Record<string, (ctx: CellCtx) => ReactNode> = {
     const { rate, fromFilament } = shownCostPerKg(spool);
     return (
       <span className="text-sm text-bambu-gray">
-        {rate != null ? `${currencySymbol}${rate.toFixed(2)}` : '-'}
+        {rate != null ? `${currencySymbol}${formatNumber(rate, 2)}` : '-'}
         {fromFilament && <span className="ml-1 text-xs opacity-70">{t('inventory.costFromFilament')}</span>}
       </span>
     );

@@ -14,6 +14,7 @@ import { VirtualKeyboard } from '../VirtualKeyboard';
 import { PageLoading } from '../PageLoading';
 import { useToast } from '../../contexts/ToastContext';
 import { useUiSettings } from '../../hooks/useUiSettings';
+import { setNumberFormat } from '../../utils/number';
 
 export function SpoolBuddyLayout() {
   // Cascade a re-render into all SpoolBuddy pages when the color catalog
@@ -41,6 +42,8 @@ export function SpoolBuddyLayout() {
 
   // Sync language from backend settings (kiosk has its own browser with empty localStorage)
   const { data: appSettings } = useUiSettings();
+  // How amounts are written on the kiosk pages (#4189), set while rendering.
+  setNumberFormat(appSettings?.number_format);
   useEffect(() => {
     if (appSettings?.language && appSettings.language !== i18n.language) {
       i18n.changeLanguage(appSettings.language);

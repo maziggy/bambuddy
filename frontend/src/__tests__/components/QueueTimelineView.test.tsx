@@ -115,6 +115,62 @@ describe('QueueTimelineView job ordering', () => {
   });
 });
 
+describe('QueueTimelineView filter empty state (#4120)', () => {
+  it('keeps the lanes in place and shows an overlay when no jobs match', () => {
+    const props = {
+      queueItems,
+      printers,
+      printerStatuses: { 1: { connected: true, progress: 50, remaining_time: 30, state: 'RUNNING' } },
+      sjfEnabled: false,
+      onItemClick: () => {},
+      t: (key: string) => key,
+    };
+    const { rerender } = render(<QueueTimelineView {...props} />);
+    const lane = screen.getByText('Workshop X1C');
+
+    rerender(<QueueTimelineView {...props} matchesFilter={() => false} />);
+    const notice = screen.getByRole('status');
+    expect(notice).toHaveTextContent('queue.timeline.noMatchingJobs');
+    expect(notice).toHaveClass('absolute');
+    expect(notice.parentElement).toContainElement(lane);
+    expect(screen.getByText('Workshop X1C')).toBe(lane);
+    expect(barsLeftToRight()).toEqual([]);
+    expect(screen.queryByText('queue.timeline.nothingCommitted')).not.toBeInTheDocument();
+
+    rerender(<QueueTimelineView {...props} />);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(barsLeftToRight()).toEqual(['Running now', 'Long job', 'Short job', 'Medium job']);
+    expect(screen.getByText('Workshop X1C')).toBe(lane);
+  });
+});
+
+describe('QueueTimelineView before the printer list is available (#4120)', () => {
+  it('distinguishes hidden pinned forecasts from genuinely absent schedules', () => {
+    const props = {
+      queueItems,
+      printers: [],
+      printerStatuses: { 1: { connected: true, progress: 50, remaining_time: 30, state: 'RUNNING' } },
+      sjfEnabled: false,
+      onItemClick: () => {},
+      t: (key: string) => key,
+    };
+    const { rerender } = render(<QueueTimelineView {...props} matchesFilter={() => false} />);
+    expect(screen.getByText('queue.timeline.noMatchingJobs')).toBeInTheDocument();
+    expect(screen.queryByText('queue.timeline.noData')).not.toBeInTheDocument();
+
+    // The pinned forecast still exists, but an empty printer list cannot
+    // supply a printer lane. Once it arrives, keep the same filter notice
+    // inside the actual grid.
+    rerender(<QueueTimelineView {...props} printers={printers} matchesFilter={() => false} />);
+    expect(screen.getByRole('status')).toHaveTextContent('queue.timeline.noMatchingJobs');
+    expect(screen.getByText('Workshop X1C')).toBeInTheDocument();
+
+    rerender(<QueueTimelineView {...props} queueItems={[]} />);
+    expect(screen.getByText('queue.timeline.noData')).toBeInTheDocument();
+    expect(screen.queryByText('queue.timeline.noMatchingJobs')).not.toBeInTheDocument();
+  });
+});
+
 describe('QueueTimelineView and the scheduler waiting reasons (#3074)', () => {
   /** The scheduler now puts a reason on a pinned item too, and the commonest
    *  one by far -- "Busy: <printer>" -- describes the very chain this view
@@ -323,6 +379,37 @@ describe('QueueTimelineView plate clearance (#4104)', () => {
     // Apex right after the running print's 30 minutes, AeroPod at its time.
     expect(startPct('Apex')).toBeCloseTo(nowPct + 0.5 / 24 * 100);
     expect(startPct('AeroPod')).toBeCloseTo(nowPct + 4 / 24 * 100);
+  });
+
+  it('preserves the reordered forecast when earlier jobs are hidden (#4120, #4173)', () => {
+    const props = {
+      queueItems: [
+        runningNow(),
+        pending(1, 'Scheduled job', 1, HOUR, { scheduled_time: new Date(NOW.getTime() + HOUR * 1000).toISOString() }),
+        pending(2, 'Ready job', 2, HOUR),
+      ],
+      printers,
+      printerStatuses: printingStatus,
+      sjfEnabled: false,
+      onItemClick: () => {},
+      t: (key: string) => key,
+    };
+    const { rerender } = render(<QueueTimelineView {...props} />);
+    expect(barsLeftToRight()).toEqual(['Running now', 'Ready job', 'Scheduled job']);
+    // The ready job starts before the scheduled job is due and finishes after it.
+    expect(startPct('Ready job')).toBeCloseTo(nowPct + 0.5 / 24 * 100);
+    expect(startPct('Scheduled job')).toBeCloseTo(nowPct + 1.5 / 24 * 100);
+
+    rerender(<QueueTimelineView {...props} matchesFilter={item => item.id === 1} />);
+    expect(barsLeftToRight()).toEqual(['Scheduled job']);
+    expect(startPct('Scheduled job')).toBeCloseTo(nowPct + 1.5 / 24 * 100);
+
+    rerender(<QueueTimelineView {...props} matchesFilter={item => item.id === 2} />);
+    expect(barsLeftToRight()).toEqual(['Ready job']);
+    expect(startPct('Ready job')).toBeCloseTo(nowPct + 0.5 / 24 * 100);
+
+    rerender(<QueueTimelineView {...props} />);
+    expect(barsLeftToRight()).toEqual(['Running now', 'Ready job', 'Scheduled job']);
   });
 
   it('keeps a scheduled job first once it is due behind a running print (#4173)', () => {

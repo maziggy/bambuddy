@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Loader2 } from 'lucide-react';
 import { api } from '../api/client';
 import { parseUTCDate } from '../utils/date';
+import { formatNumber } from '../utils/number';
 
 interface PrintLogTableProps {
   archiveId: number;
@@ -96,11 +97,11 @@ export function PrintLogTable({ archiveId }: PrintLogTableProps) {
                 </td>
                 <td className="py-1.5 pr-2 text-right text-bambu-gray-light">
                   {run.filament_used_grams != null
-                    ? `${run.filament_used_grams.toFixed(1)} g`
+                    ? `${formatNumber(run.filament_used_grams, 1)} g`
                     : '—'}
                 </td>
                 <td className="py-1.5 text-right text-bambu-gray-light">
-                  {run.cost != null ? run.cost.toFixed(2) : '—'}
+                  {run.cost != null ? formatNumber(run.cost, 2) : '—'}
                 </td>
               </tr>
             );

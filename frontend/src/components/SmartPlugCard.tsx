@@ -10,6 +10,7 @@ import { ConfirmModal } from './ConfirmModal';
 import { useToast } from '../contexts/ToastContext';
 import { useAuth } from '../contexts/AuthContext';
 import { NumberInput } from './NumberInput';
+import { formatNumber } from '../utils/number';
 
 // What temperature-based auto-off can wait for (#3464), in display order.
 const TEMP_SOURCES: { value: SmartPlugTempSource; labelKey: string; descriptionKey: string }[] = [
@@ -293,7 +294,7 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
               )}
               {status.energy.today !== null && status.energy.today !== undefined && (
                 <div className="flex-1 text-center border-l border-bambu-dark-tertiary">
-                  <p className="text-lg font-semibold text-white">{status.energy.today.toFixed(3)}</p>
+                  <p className="text-lg font-semibold text-white">{formatNumber(status.energy.today, 3)}</p>
                   <p className="text-xs text-bambu-gray">{t('smartPlugs.kwhToday')}</p>
                 </div>
               )}

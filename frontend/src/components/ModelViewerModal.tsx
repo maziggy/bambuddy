@@ -10,6 +10,7 @@ import { useToast } from '../contexts/ToastContext';
 import { isApiSliceableFileType, isSliceableFileType, openInSlicer, resolveDesktopSlicer, type SlicerType } from '../utils/slicer';
 import type { ArchivePlatesResponse, LibraryFilePlatesResponse, PlateMetadata } from '../types/plates';
 import { useUiSettings } from '../hooks/useUiSettings';
+import { formatNumber } from '../utils/number';
 
 // The modal shows the model only; G-code has its own full-page viewer.
 type ViewTab = '3d';
@@ -627,7 +628,7 @@ export function ModelViewerModal({ archiveId, libraryFileId, title, fileType, on
                             <span>{t('modelViewer.eta', { minutes: Math.round(selectedPlate.print_time_seconds / 60) })}</span>
                           )}
                           {selectedPlate.filament_used_grams != null && (
-                            <span>{selectedPlate.filament_used_grams.toFixed(1)} g</span>
+                            <span>{formatNumber(selectedPlate.filament_used_grams, 1)} g</span>
                           )}
                           {selectedPlate.filaments.length > 0 && (
                             <span>{t('modelViewer.filamentCount', { count: selectedPlate.filaments.length })}</span>

@@ -48,6 +48,7 @@ import { parseUTCDate, formatDuration } from '../utils/date';
 import { MetricToggle, type Metric } from '../components/MetricToggle';
 import { useUiSettings } from '../hooks/useUiSettings';
 import { computeDateRange, localDate, type TimeframePreset } from '../utils/statsDateRange';
+import { formatNumber } from '../utils/number';
 
 // Timeframe types and helpers
 
@@ -124,14 +125,14 @@ function QuickStatsWidget({
 
   const items = [
     { icon: Package, color: 'text-bambu-green', label: t('stats.totalPrints'), value: `${stats?.total_prints || 0}` },
-    { icon: Clock, color: 'text-blue-600 dark:text-blue-400', label: t('stats.printTime'), value: `${stats?.total_print_time_hours?.toFixed(1) ?? '0'}h` },
+    { icon: Clock, color: 'text-blue-600 dark:text-blue-400', label: t('stats.printTime'), value: `${stats?.total_print_time_hours != null ? formatNumber(stats.total_print_time_hours, 1) : '0'}h` },
     { icon: Package, color: 'text-orange-600 dark:text-orange-400', label: t('stats.filamentUsed'), value: formatWeight(stats?.total_filament_grams || 0) },
-    { icon: DollarSign, color: 'text-green-600 dark:text-green-400', label: t('stats.filamentCost'), value: `${currency} ${stats?.total_cost?.toFixed(2) ?? '0.00'}` },
+    { icon: DollarSign, color: 'text-green-600 dark:text-green-400', label: t('stats.filamentCost'), value: `${currency} ${formatNumber(stats?.total_cost ?? 0, 2)}` },
     {
       icon: Zap,
       color: 'text-yellow-600 dark:text-yellow-400',
       label: t('stats.energyUsed'),
-      value: `${stats?.total_energy_kwh?.toFixed(3) ?? '0.000'} kWh`,
+      value: `${formatNumber(stats?.total_energy_kwh ?? 0, 3)} kWh`,
       warning: warmingUp,
       tooltip: warmingUpTooltip,
     },
@@ -139,7 +140,7 @@ function QuickStatsWidget({
       icon: DollarSign,
       color: 'text-yellow-500',
       label: t('stats.energyCost'),
-      value: `${currency} ${stats?.total_energy_cost?.toFixed(2) ?? '0.00'}`,
+      value: `${currency} ${formatNumber(stats?.total_energy_cost ?? 0, 2)}`,
       warning: warmingUp,
       tooltip: warmingUpTooltip,
     },
@@ -150,7 +151,7 @@ function QuickStatsWidget({
           icon: Wrench,
           color: 'text-slate-500 dark:text-slate-300',
           label: t('stats.wearCost'),
-          value: `${currency} ${stats?.total_wear_cost?.toFixed(2) ?? '0.00'}`,
+          value: `${currency} ${formatNumber(stats?.total_wear_cost ?? 0, 2)}`,
           warning: false,
           tooltip: undefined,
         }]
@@ -345,9 +346,9 @@ function TimeAccuracyWidget({
           />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className={`font-bold text-white ${size >= 2 ? 'text-2xl' : 'text-xl'}`}>{accuracy.toFixed(0)}%</span>
+          <span className={`font-bold text-white ${size >= 2 ? 'text-2xl' : 'text-xl'}`}>{formatNumber(accuracy, 0)}%</span>
           <span className={`text-xs ${deviation >= 0 ? 'text-blue-700 dark:text-blue-400' : 'text-orange-700 dark:text-orange-400'}`}>
-            {deviation >= 0 ? '+' : ''}{deviation.toFixed(0)}%
+            {deviation >= 0 ? '+' : ''}{formatNumber(deviation, 0)}%
           </span>
         </div>
       </div>
@@ -367,7 +368,7 @@ function TimeAccuracyWidget({
                   acc >= 95 && acc <= 105 ? 'text-status-ok' :
                   acc > 105 ? 'text-blue-700 dark:text-blue-400' : 'text-status-warning'
                 }`}>
-                  {acc.toFixed(0)}%
+                  {formatNumber(acc, 0)}%
                 </span>
               </div>
             ))}
@@ -763,7 +764,7 @@ function FailureAnalysisWidget({ size = 1, dateFrom, dateTo, createdById }: {
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-2">
             <AlertTriangle className={`w-5 h-5 ${analysis.failure_rate > 20 ? 'text-status-error' : analysis.failure_rate > 10 ? 'text-status-warning' : 'text-status-ok'}`} />
-            <span className={`font-bold text-white ${size >= 2 ? 'text-3xl' : 'text-2xl'}`}>{analysis.failure_rate.toFixed(1)}%</span>
+            <span className={`font-bold text-white ${size >= 2 ? 'text-3xl' : 'text-2xl'}`}>{formatNumber(analysis.failure_rate, 1)}%</span>
           </div>
         </div>
         <div className="text-sm text-bambu-gray mt-1">
@@ -778,7 +779,7 @@ function FailureAnalysisWidget({ size = 1, dateFrom, dateTo, createdById }: {
               {t('stats.rejectedPrintsCount', { rejected: analysis.rejected_prints })}
             </span>
             <span className="text-bambu-gray ml-2">
-              {t('stats.yieldRate', { rate: (analysis.yield_rate ?? 0).toFixed(1) })}
+              {t('stats.yieldRate', { rate: formatNumber(analysis.yield_rate ?? 0, 1) })}
             </span>
           </div>
         )}
@@ -792,7 +793,7 @@ function FailureAnalysisWidget({ size = 1, dateFrom, dateTo, createdById }: {
                   : 'text-status-error'
               }`} />
               <span className="text-bambu-gray">
-                {t('stats.lastWeekRate', { rate: analysis.trend[analysis.trend.length - 1].failure_rate.toFixed(1) })}
+                {t('stats.lastWeekRate', { rate: formatNumber(analysis.trend[analysis.trend.length - 1].failure_rate, 1) })}
               </span>
             </div>
           </div>
@@ -883,7 +884,7 @@ function RecordsWidget({ archives, currency }: { archives: ArchiveSlim[]; curren
     if (costliest.archive) {
       result.push({
         icon: DollarSign, iconColor: 'text-green-600 dark:text-green-400', label: t('stats.mostExpensivePrint'),
-        value: `${currency}${costliest.value.toFixed(2)}`,
+        value: `${currency}${formatNumber(costliest.value, 2)}`,
         detail: costliest.archive.print_name || null,
       });
     }

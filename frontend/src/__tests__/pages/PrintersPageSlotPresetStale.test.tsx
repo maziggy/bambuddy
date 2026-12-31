@@ -93,11 +93,14 @@ async function hoverFirstSlot() {
   fireEvent.mouseEnter(screen.getAllByTestId('filament-slot')[0]);
 }
 
-function serve(slotPresets: Record<number, unknown>) {
+/** `tray` replaces fields of the reported tray, for a slot holding another spool. */
+function serve(slotPresets: Record<number, unknown>, tray: Partial<Record<keyof typeof darkBlue, unknown>> = {}) {
+  const [unit] = status.ams;
+  const reported = { ...status, ams: [{ ...unit, tray: [{ ...unit.tray[0], ...tray }] }] };
   server.use(
     http.get('/api/v1/printers/', () => HttpResponse.json([mockPrinter])),
     http.get('/api/v1/queue/', () => HttpResponse.json([])),
-    http.get('/api/v1/printers/:id/status', () => HttpResponse.json(status)),
+    http.get('/api/v1/printers/:id/status', () => HttpResponse.json(reported)),
     http.get('/api/v1/printers/:id/slot-presets', () => HttpResponse.json(slotPresets)),
     http.post('/api/v1/cloud/filament-info', () =>
       HttpResponse.json({
@@ -126,6 +129,25 @@ describe('PrintersPage — a stale slot preset must not name the slot', () => {
       expect(screen.getByText('Bambu PLA Matte')).toBeInTheDocument();
     });
     expect(screen.queryByText('Bambu ABS')).not.toBeInTheDocument();
+  });
+
+  it('ignores the row of a tagged spool once a custom filament is set on the printer (#4186)', async () => {
+    // As reported: the tagged PLA Matte came out, a PETG with its own filament
+    // id was set on the printer's screen, and the row had no filament id.
+    serve(
+      {
+        0: { printer_id: 1, ams_id: 0, tray_id: 0, preset_id: 'GFSA01', preset_name: 'Bambu PLA Matte', preset_source: 'cloud', tray_info_idx: null },
+      },
+      { tray_info_idx: 'Pe0be4c2', tray_type: 'PETG', tray_sub_brands: '', tray_color: 'D3C5A3FF', tray_id_name: '' },
+    );
+
+    render(<PrintersPage />);
+    await hoverFirstSlot();
+
+    await waitFor(() => {
+      expect(screen.getByText('Profile').nextElementSibling).toHaveTextContent('PETG');
+    });
+    expect(screen.queryByText('Bambu PLA Matte')).not.toBeInTheDocument();
   });
 
   it('still shows a hand-picked name while it describes what is in the slot', async () => {

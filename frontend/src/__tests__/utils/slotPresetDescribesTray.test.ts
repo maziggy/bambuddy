@@ -34,6 +34,13 @@ describe('slotPresetDescribesTray', () => {
       expect(slotPresetDescribesTray('GFSA01', 'GFA00')).toBe(false);
     });
 
+    it('rejects it for a custom filament set on the printer (#4186)', () => {
+      // A tagged PLA Matte came out, and a filament with its own id was picked
+      // on the printer's screen. The row has no recorded filament id.
+      expect(slotPresetDescribesTray('GFSA01', 'Pe0be4c2')).toBe(false);
+      expect(slotPresetDescribesTray('GFSA01', 'SUN20011', null)).toBe(false);
+    });
+
     it('ignores the version suffix on either side', () => {
       expect(slotPresetDescribesTray('GFSA01_07', 'GFA01')).toBe(true);
       expect(slotPresetDescribesTray('GFSA01', 'GFA01_07')).toBe(true);

@@ -870,6 +870,8 @@ async def auto_assign_spool(
         tray_info_idx=tray_info_idx,
         tray_sub_brands=tray.get("tray_sub_brands", "") if tray else "",
         tray_type=tray.get("tray_type", "") if tray else "",
+        # The AMS-reported id this row was derived from (#4186).
+        configured_tray_info_idx=tray_info_idx,
     )
 
     return assignment

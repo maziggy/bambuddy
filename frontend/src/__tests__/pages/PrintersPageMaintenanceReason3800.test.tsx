@@ -70,12 +70,21 @@ describe('PrintersPage - reason for maintenance mode (#3800)', () => {
     await openMenu();
     await userEvent.click(await screen.findByRole('button', { name: 'Enter maintenance mode' }));
     expect(saved).toEqual([]);
+    expect(dialog().getByText(/X1 Carbon is disconnected and gets no queue jobs/)).toBeInTheDocument();
+    expect(dialog().queryByText(/is currently printing/)).not.toBeInTheDocument();
     await userEvent.type(dialog().getByLabelText('Reason (optional)'), ` ${REASON} `);
     await userEvent.click(dialog().getByRole('button', { name: 'Enter maintenance mode' }));
 
     await waitFor(() => expect(saved).toEqual([{ is_active: false, maintenance_reason: REASON }]));
     expect(await screen.findByText(REASON)).toBeInTheDocument();
     expect(screen.getByTitle(REASON)).toHaveTextContent('Maintenance');
+
+    // Once saved, the next time starts with an empty field.
+    await userEvent.click(screen.getByRole('button', { name: 'Exit maintenance' }));
+    await waitFor(() => expect(screen.queryByText(REASON)).not.toBeInTheDocument());
+    await userEvent.click([...document.querySelectorAll('button')].find((b) => b.querySelector('.lucide-ellipsis-vertical'))!);
+    await userEvent.click(await screen.findByRole('button', { name: 'Enter maintenance mode' }));
+    expect(dialog().getByLabelText('Reason (optional)')).toHaveValue('');
   });
 
   it('needs no reason, and Cancel leaves the printer in service', async () => {
@@ -123,6 +132,22 @@ describe('PrintersPage - reason for maintenance mode (#3800)', () => {
     expect(saved).toEqual([]);
   });
 
+  it('keeps the typed reason when the save fails', async () => {
+    mockPrinter({});
+    server.use(http.patch('/api/v1/printers/:id', () => HttpResponse.json({ detail: 'Server down' }, { status: 500 })));
+    await openMenu();
+    await userEvent.click(await screen.findByRole('button', { name: 'Enter maintenance mode' }));
+    await userEvent.type(dialog().getByLabelText('Reason (optional)'), REASON);
+    await userEvent.click(dialog().getByRole('button', { name: 'Enter maintenance mode' }));
+    await waitFor(() => expect(document.querySelector('[data-confirm-modal]')).toBeNull());
+    // Let the failure land before the dialog is opened again.
+    await screen.findByText(/Server down|Failed/);
+
+    await userEvent.click([...document.querySelectorAll('button')].find((b) => b.querySelector('.lucide-ellipsis-vertical'))!);
+    await userEvent.click(await screen.findByRole('button', { name: 'Enter maintenance mode' }));
+    expect(dialog().getByLabelText('Reason (optional)')).toHaveValue(REASON);
+  });
+
   it('shows the reason after "Maintenance" on the compact card', async () => {
     // The harness's localStorage is a stub, so it has to be taught the card size.
     vi.mocked(localStorage.getItem).mockImplementation((key) => (key === 'printerCardSize' ? '1' : null));
@@ -156,5 +181,17 @@ describe('PrintersPage - reason for maintenance mode (#3800)', () => {
     await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]).toMatchObject({ is_active: false, maintenance_reason: 'Belt broken' });
+  });
+
+  it('leaves the reason out of an Edit Printer save that did not change it', async () => {
+    // Someone else may have changed it since this page loaded.
+    mockPrinter({ is_active: false, maintenance_reason: REASON });
+    await openMenu();
+    await userEvent.click(await screen.findByRole('button', { name: /^edit$/i }));
+    await screen.findByText('Edit Printer');
+    await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ is_active: false });
+    expect(saved[0]).not.toHaveProperty('maintenance_reason');
   });
 });

@@ -3835,12 +3835,16 @@ function PrinterCard({
   // metrics, and the print picker — so flipping this flag puts the printer
   // out of service across every consumer in one place. Used from the
   // overflow menu and EditPrinterModal.
+  // Reason typed in the enter dialog (#3800)
+  const [maintenanceReason, setMaintenanceReason] = useState('');
   const maintenanceMutation = useMutation({
     mutationFn: ({ isActive, reason }: { isActive: boolean; reason?: string }) =>
       api.updatePrinter(printer.id, isActive ? { is_active: true } : { is_active: false, maintenance_reason: reason?.trim() || null }),
     onSuccess: (_data, { isActive }) => {
       queryClient.invalidateQueries({ queryKey: ['printers'] });
       queryClient.invalidateQueries({ queryKey: ['printerStatus', printer.id] });
+      // Cleared only once saved, so a failed save keeps the typed reason
+      if (!isActive) setMaintenanceReason('');
       showToast(
         isActive
           ? t('printers.maintenance.toastExited', { name: printer.name })
@@ -3855,12 +3859,8 @@ function PrinterCard({
   // printer the same dialog warns: entering the mode disconnects MQTT, which
   // stops progress tracking + completion notifications for the in-flight job.
   const [confirmMaintenanceEnter, setConfirmMaintenanceEnter] = useState(false);
-  const [maintenanceReason, setMaintenanceReason] = useState('');
   const isMidPrint = status?.state === 'RUNNING' || status?.state === 'PAUSE';
-  const handleEnterMaintenance = () => {
-    setMaintenanceReason('');
-    setConfirmMaintenanceEnter(true);
-  };
+  const handleEnterMaintenance = () => setConfirmMaintenanceEnter(true);
 
   // Query for printable objects (for skip functionality)
   // Fetch when printing with 2+ objects OR when modal is open
@@ -8633,7 +8633,10 @@ function PrinterCard({
             maintenanceMutation.mutate({ isActive: false, reason: maintenanceReason });
             setConfirmMaintenanceEnter(false);
           }}
-          onCancel={() => setConfirmMaintenanceEnter(false)}
+          onCancel={() => {
+            setMaintenanceReason('');
+            setConfirmMaintenanceEnter(false);
+          }}
         >
           <MaintenanceReasonField id={`maintenance_reason_${printer.id}`} value={maintenanceReason} onChange={setMaintenanceReason} autoFocus />
         </ConfirmModal>
@@ -10344,8 +10347,6 @@ function EditPrinterModal({
       location: form.location.trim() || null,
       auto_archive: form.auto_archive,
       is_active: form.is_active,
-      // The server clears it when maintenance mode is off (#3800)
-      ...(form.is_active ? {} : { maintenance_reason: form.maintenance_reason.trim() || null }),
       // Empty or 0 turns wear cost off for this printer (#694)
       wear_cost_per_hour: Number(form.wear_cost_per_hour) > 0 ? Number(form.wear_cost_per_hour) : null,
       // Empty or 0: abrasive filament wears at the normal rate (#3911)
@@ -10361,6 +10362,12 @@ function EditPrinterModal({
     const plateCapacityValue = form.plate_capacity.trim() === '' || !(capacityRaw > 0) ? null : Math.min(999, capacityRaw);
     if (plateCapacityValue !== (printer.plate_capacity ?? null)) {
       data.plate_capacity = plateCapacityValue;
+    }
+    // Only sent when changed, so a stale form can't bring back an old
+    // reason; the server clears it when maintenance mode is off (#3800)
+    const reasonValue = form.maintenance_reason.trim() || null;
+    if (!form.is_active && reasonValue !== (printer.maintenance_reason ?? null)) {
+      data.maintenance_reason = reasonValue;
     }
     // Display setting (#3575): only sent when changed
     if (form.plate_changer_show_count !== (printer.plate_changer_show_count ?? true)) {

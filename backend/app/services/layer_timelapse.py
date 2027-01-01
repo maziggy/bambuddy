@@ -1,6 +1,6 @@
 """Layer-based timelapse for external cameras.
 
-Captures a frame on each layer change and stitches them into a video on print completion.
+Captures a frame on each layer change and stitches them into a video when the print ends.
 """
 
 import asyncio
@@ -407,7 +407,7 @@ def _keep_or_clean(session: "TimelapseSession") -> None:
 
 
 def cancel_session(printer_id: int):
-    """Cancel and cleanup timelapse session (on print fail/cancel).
+    """Discard a stale session when replacing it or removing its printer.
 
     Args:
         printer_id: The printer ID

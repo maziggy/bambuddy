@@ -10665,6 +10665,10 @@ MAINTENANCE_CHECK_STATUSES = frozenset({"completed", "failed", "stopped", "abort
 async def _close_out_print(printer_id: int, data: dict):
     import time
 
+    from backend.app.services import layer_timelapse
+
+    # A new print can start while this callback is still closing out the old one.
+    layer_session = layer_timelapse.get_session(printer_id)
     logger = logging.getLogger(__name__)
     start_time = time.time()
 
@@ -12438,68 +12442,48 @@ async def _close_out_print(printer_id: int, data: dict):
 
     spawn_background_task(_photo_then_notify(), name="photo-then-notify")
 
-    # Stitch external camera layer timelapse if session was active
-    print_status = data.get("status", "completed")
-
-    # Decided now, while the session is still there: the stitch below takes it
-    # out of _active_sessions long before the printer's video is downloaded.
-    # A completed print with captured frames gets a layer timelapse that
-    # replaces the printer's video on the archive, so the printer keeps its
-    # own copy instead of losing it everywhere (#3787).
-    from backend.app.services.layer_timelapse import get_session as get_layer_timelapse_session
-
-    layer_session = get_layer_timelapse_session(printer_id)
-    keep_timelapse_on_printer = (
-        print_status == "completed" and layer_session is not None and layer_session.frame_count > 0
-    )
+    # Even a failed or cancelled print can have a layer video (#4199). It
+    # replaces the printer's video in the archive, so keep the printer's own
+    # copy (#3787). Decide before the stitch removes the session.
+    keep_timelapse_on_printer = layer_session is not None and layer_session.frame_count > 0
 
     async def _background_layer_timelapse():
-        """Stitch layer timelapse and attach to archive."""
-        from backend.app.services.layer_timelapse import cancel_session, on_print_complete as tl_complete
-
+        """Stitch the frames captured up to the end of the print, whatever its outcome."""
+        if layer_session is None:
+            return
         try:
-            if print_status == "completed":
-                logger.info("[LAYER-TL] Stitching layer timelapse for printer %s", printer_id)
-                # The run the frames belong to, read before the stitch: it can
-                # take long enough for the archive to start printing again.
-                run_started_at = None
-                if archive_id:
-                    async with async_session() as db:
-                        run_archive = await ArchiveService(db).get_archive(archive_id)
-                        run_started_at = run_archive.started_at if run_archive else None
-                timelapse_path = await tl_complete(printer_id)
-                if timelapse_path and archive_id:
-                    await _attach_layer_timelapse(
-                        archive_id, timelapse_path, notify_plate_id, run_started_at, run_id=completed_run_id
-                    )
-                elif timelapse_path:
-                    # Timelapse created but no archive - just clean up
-                    await asyncio.to_thread(timelapse_path.unlink, missing_ok=True)
-            else:
-                # Print failed or cancelled - cancel timelapse session
-                cancel_session(printer_id)
-                logger.info(
-                    "[LAYER-TL] Cancelled layer timelapse for printer %s (status: %s)", printer_id, print_status
+            # A reprint may start during the stitch. Remember which run ended.
+            run_started_at = None
+            if archive_id:
+                async with async_session() as db:
+                    run_archive = await ArchiveService(db).get_archive(archive_id)
+                    run_started_at = run_archive.started_at if run_archive else None
+            if layer_timelapse.get_session(printer_id) is not layer_session:
+                return
+            logger.info(
+                "[LAYER-TL] Finalizing %s frames for printer %s (%s)",
+                layer_session.frame_count,
+                printer_id,
+                print_status,
+            )
+            timelapse_path = await layer_timelapse.on_print_complete(printer_id)
+            if timelapse_path and archive_id:
+                await _attach_layer_timelapse(
+                    archive_id, timelapse_path, notify_plate_id, run_started_at, run_id=completed_run_id
                 )
+            elif timelapse_path:
+                await asyncio.to_thread(timelapse_path.unlink, missing_ok=True)
         except Exception as e:
             logger.warning("[LAYER-TL] Failed: %s", e)
-            # A completed print's session left _active_sessions when its stitch
-            # began: the one there now belongs to the next print, which may have
-            # started during the stitch, and must not lose its frames.
-            if print_status != "completed":
-                try:
-                    cancel_session(printer_id)
-                except Exception:
-                    pass  # Best-effort timelapse session cancellation on error
 
     from backend.app.services import archive_work
 
     # Held through the stitch, which can take longer than a merge waits after
     # a print (archive redesign P2).
-    layer_timelapse = _background_layer_timelapse()
+    stitch = _background_layer_timelapse()
     if archive_id:
-        layer_timelapse = archive_work.held_while(archive_id, layer_timelapse)
-    spawn_background_task(layer_timelapse, name="background-layer-timelapse")
+        stitch = archive_work.held_while(archive_id, stitch)
+    spawn_background_task(stitch, name="background-layer-timelapse")
 
     log_timing("All background tasks scheduled")
 

@@ -378,9 +378,11 @@ async def test_the_layer_timelapse_is_attached_for_the_run_that_ended(test_engin
     attach = AsyncMock()
 
     with (
+        patch("backend.app.services.layer_timelapse.get_session") as session,
         patch("backend.app.services.layer_timelapse.on_print_complete", AsyncMock(return_value=stitched)),
         patch("backend.app.main._attach_layer_timelapse", attach),
     ):
+        session.return_value.frame_count = 1
         await _complete(test_engine, queued_print["printer"], "completed")
 
     attach.assert_awaited_once()
@@ -389,6 +391,86 @@ async def test_the_layer_timelapse_is_attached_for_the_run_that_ended(test_engin
     # And its run, which the video is for (archive redesign).
     _archive, _item, logs, _charges = await _rows(db_session, queued_print["archive"], queued_print["item"])
     assert attach.await_args.kwargs["run_id"] == logs[0].id
+
+
+@pytest.mark.parametrize(("status", "frames"), [("failed", 3), ("aborted", 1), ("cancelled", 3), ("failed", 0)])
+async def test_interrupted_print_keeps_its_layer_video(
+    test_engine, db_session, queued_print, tmp_path, monkeypatch, status, frames
+):
+    """#4199: an external camera has no printer-side file to recover after cleanup."""
+    from backend.app.core.config import settings
+    from backend.app.core.tasks import spawn_background_task
+    from backend.app.services import layer_timelapse
+
+    # Background writes share one SQLite connection in this fixture.
+    turn = asyncio.Lock()
+
+    async def in_turn(coro):
+        async with turn:
+            return await coro
+
+    def spawn(coro, name=None, **kwargs):
+        return spawn_background_task(coro if name == "photo-then-notify" else in_turn(coro), name=name, **kwargs)
+
+    monkeypatch.setattr(settings, "base_dir", tmp_path)
+    monkeypatch.setattr(settings, "archive_dir", tmp_path / "archives")
+    printer_id = queued_print["printer"]
+    archive_id = queued_print["archive"]
+
+    async def stitch(output_path):
+        output_path.write_bytes(b"partial video")
+        return True
+
+    with (
+        patch.dict(layer_timelapse._active_sessions),
+        patch("backend.app.main.spawn_background_task", side_effect=spawn),
+        patch("backend.app.services.archive._announce_timelapse", AsyncMock()),
+    ):
+        session = layer_timelapse.start_session(printer_id, archive_id, "/dev/video0", "usb")
+        session.frame_count = frames
+        encode = AsyncMock(side_effect=stitch)
+        monkeypatch.setattr(session, "stitch", encode)
+        await _complete(test_engine, printer_id, status)
+        assert layer_timelapse.get_session(printer_id) is None
+        assert not session.frames_dir.exists()
+
+    archive, _item, logs, _charges = await _rows(db_session, archive_id, queued_print["item"])
+    assert archive.status == logs[0].status == status
+    if not frames:
+        encode.assert_not_awaited()
+        assert archive.timelapse_path is None and logs[0].timelapse_path is None
+        return
+    assert archive.timelapse_path and archive.timelapse_path == logs[0].timelapse_path
+    assert (tmp_path / archive.timelapse_path).read_bytes() == b"partial video"
+
+
+@pytest.mark.parametrize("status", ["completed", "failed"])
+async def test_a_failed_attach_leaves_the_next_prints_session_alone(
+    test_engine, queued_print, tmp_path, monkeypatch, status
+):
+    from backend.app.core.config import settings
+    from backend.app.services import layer_timelapse
+
+    monkeypatch.setattr(settings, "base_dir", tmp_path)
+    printer_id = queued_print["printer"]
+    archive_id = queued_print["archive"]
+
+    async def fail_attach(*args, **kwargs):
+        # The next print has already started by the time the first attachment fails.
+        layer_timelapse.start_session(printer_id, archive_id, "/dev/video0", "usb")
+        raise OSError("attachment failed")
+
+    with (
+        patch.dict(layer_timelapse._active_sessions),
+        patch("backend.app.services.layer_timelapse.on_print_complete", AsyncMock(return_value=tmp_path / "video.mp4")),
+        patch("backend.app.main._attach_layer_timelapse", side_effect=fail_attach) as attach,
+    ):
+        first = layer_timelapse.start_session(printer_id, archive_id, "/dev/video0", "usb")
+        first.frame_count = 1
+        await _complete(test_engine, printer_id, status)
+        attach.assert_awaited_once()
+        current = layer_timelapse.get_session(printer_id)
+        assert current is not None and current is not first
 
 
 async def test_the_timelapse_scan_is_for_the_run_that_ended(test_engine, db_session, queued_print):
@@ -754,9 +836,11 @@ class TestLayerTimelapseKeepsPrintersCopy:
             ("completed", 12, True),
             # Nothing captured: no layer timelapse, the printer's video stays the archive's.
             ("completed", 0, False),
-            # A stopped print's layer session is cancelled, not stitched.
-            ("failed", 12, False),
-            ("aborted", 12, False),
+            # Interrupted prints also get the external video when frames exist.
+            ("failed", 12, True),
+            ("aborted", 12, True),
+            ("cancelled", 12, True),
+            ("failed", 0, False),
         ],
     )
     async def test_the_scan_is_told_whether_to_keep_the_printers_copy(
@@ -765,7 +849,6 @@ class TestLayerTimelapseKeepsPrintersCopy:
         with (
             self._recording(queued_print["printer"], frames),
             patch("backend.app.services.layer_timelapse.on_print_complete", AsyncMock(return_value=None)),
-            patch("backend.app.services.layer_timelapse.cancel_session"),
             patch("backend.app.main._schedule_timelapse_scan") as schedule,
         ):
             await _complete(test_engine, queued_print["printer"], status, extra={"timelapse_was_active": True})

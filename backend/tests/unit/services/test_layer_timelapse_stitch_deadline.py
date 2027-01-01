@@ -227,19 +227,6 @@ async def test_the_janitor_also_runs_while_bambuddy_does(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_a_failed_attach_leaves_the_next_prints_session_alone():
-    """The completed print's session left _active_sessions when its stitch
-    began; the one there now is the next print's."""
-    import inspect
-
-    from backend.app import main
-
-    source = inspect.getsource(main)
-    i = source.index('logger.warning("[LAYER-TL] Failed: %s", e)')
-    assert 'if print_status != "completed":' in source[i : i + 600]
-
-
-@pytest.mark.asyncio
 async def test_ffmpeg_that_cannot_be_started_does_not_keep_the_frames(base_dir):
     session = _session_with_frames(1, 3)
     layer_timelapse._active_sessions[1] = session

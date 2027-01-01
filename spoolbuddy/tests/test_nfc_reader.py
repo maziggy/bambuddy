@@ -375,7 +375,9 @@ class DeafReader:
         if self.deaf or gone or self.tries in self.misses:
             self.deaf = True
             return None
-        return self.UID, 0x00
+        # Neither an NTAG nor a Bambu tag: nothing to read, so each tag is
+        # reported on the poll that finds it (an NTAG is read first, #3657)
+        return self.UID, 0x20
 
 
 def _polling(nfc: DeafReader, monkeypatch) -> NFCReader:

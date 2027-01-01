@@ -96,6 +96,16 @@ CASCADE_TAG = 0x88
 SAK_UID_INCOMPLETE = 0x04
 
 
+def _crc_a(data: bytes) -> bytes:
+    """ISO 14443-3 CRC_A of *data*, low byte first, as a tag sends it."""
+    crc = 0x6363
+    for byte in data:
+        byte ^= crc & 0xFF
+        byte = (byte ^ (byte << 4)) & 0xFF
+        crc = (crc >> 8) ^ (byte << 8) ^ (byte << 3) ^ (byte >> 4)
+    return bytes([crc & 0xFF, (crc >> 8) & 0xFF])
+
+
 def hkdf_derive_keys(uid: bytes) -> bytes:
     """Derive 96 bytes of MIFARE key material (16 sectors * 6 bytes each).
 
@@ -454,10 +464,12 @@ class PN5180:
 
         return self.read_data(16)
 
-    def ntag_read_pages(self, start_page: int, num_pages: int) -> bytes | None:
+    def ntag_read_pages(self, start_page: int, num_pages: int, quiet: bool = False) -> bytes | None:
         """Read NTAG pages (4 bytes each). No authentication required.
 
         Uses NTAG READ command (0x30) which returns 4 pages (16 bytes) at a time.
+        With *quiet*, a READ with no answer or a bad CRC is logged at debug
+        level, for a caller that retries it.
         """
         # One-time setup: Crypto1 off, TX CRC on, RX CRC off, IDLE→TRANSCEIVE
         self.write_reg_and(0x00, 0xFFFFFFBF)  # Crypto1 off
@@ -489,7 +501,9 @@ class PN5180:
             # 16 data bytes and, with RX CRC off, the 2 CRC bytes. 511 is the
             # chip's error value; anything longer is not a READ answer.
             if rx_len < 16 or rx_len > NTAG_READ_FRAME:
-                logger.warning(
+                # quiet: the caller expects this and retries (#3657)
+                logger.log(
+                    logging.DEBUG if quiet else logging.WARNING,
                     "NTAG read page %d: rx_len=%d (expected 16-%d), rx_status=0x%08X",
                     start_page + pages_read,
                     rx_len,
@@ -502,6 +516,15 @@ class PN5180:
             # the PN5180 answering every later command with zeros until a reset,
             # so the next select failed (#4096). The CRC bytes are dropped below.
             data = self.read_data(rx_len)
+            # A reply that carries the tag's CRC_A must match it, or the bytes
+            # are not the tag's (#3657)
+            if rx_len == NTAG_READ_FRAME and _crc_a(data[:16]) != data[16:18]:
+                logger.log(
+                    logging.DEBUG if quiet else logging.WARNING,
+                    "NTAG read page %d: CRC mismatch",
+                    start_page + pages_read,
+                )
+                return None
             pages_to_copy = min(4, num_pages - pages_read)
             result.extend(data[: pages_to_copy * 4])
             pages_read += 4

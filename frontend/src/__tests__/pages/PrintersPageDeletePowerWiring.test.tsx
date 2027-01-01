@@ -387,12 +387,16 @@ describe('PrintersPage maintenance mode and plate detection wiring', () => {
     permissions.denied = new Set();
   });
 
-  it('entering maintenance on an idle printer PATCHes {is_active:false}', async () => {
+  it('entering maintenance on an idle printer asks for a reason (#3800) and PATCHes {is_active:false}', async () => {
     const user = userEvent.setup();
     const { sent } = setup();
 
     await openMenu(user);
     await user.click(await screen.findByRole('button', { name: 'Enter maintenance mode' }));
+    await screen.findByLabelText('Reason (optional)');
+    expect(sent).toEqual([]);
+    const modal = document.querySelector<HTMLElement>('[data-confirm-modal]')!;
+    await user.click(within(modal).getByRole('button', { name: 'Enter maintenance mode' }));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({
       method: 'PATCH',

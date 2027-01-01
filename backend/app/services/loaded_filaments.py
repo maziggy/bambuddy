@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.models.printer import Printer
 from backend.app.models.spool import Spool
 from backend.app.models.spool_assignment import SpoolAssignment
+from backend.app.services.external_spool import matchable_trays
 from backend.app.services.inventory_mode import spoolman_owns_assignments
 from backend.app.services.printer_manager import printer_manager
 from backend.app.services.slot_nozzle import reports_two_nozzles
@@ -41,12 +42,15 @@ async def loaded_filaments(
     *,
     allows: Callable[[int], bool],
     location: str | None = None,
+    external_only: bool = False,
 ) -> list[dict]:
     """Deduplicated filaments loaded across the active printers of ``model``.
 
     ``allows`` limits the printers to the ones the caller may use, usually
     ``PrinterScope.allows``. It is required so that no caller reads every
-    printer of the model by leaving it out.
+    printer of the model by leaving it out. ``external_only`` leaves out what is
+    in an AMS, and rack printers, as the scheduler does for a job that prints
+    from the external spool only (#4128).
 
     ``color_name`` is the colour name of the inventory spool assigned to the
     tray, None without one. Trays merged into one entry take the first name.
@@ -78,6 +82,7 @@ async def loaded_filaments(
         status = printer_manager.get_status(printer.id)
         if not status:
             continue
+        trays = matchable_trays(status.raw_data, external_only)
 
         # Get ams_extruder_map for dual-nozzle printers
         ams_extruder_map = status.raw_data.get("ams_extruder_map", {})
@@ -86,7 +91,7 @@ async def loaded_filaments(
         is_dual_nozzle = reports_two_nozzles(status)
 
         # AMS trays
-        for ams_unit in status.raw_data.get("ams", []):
+        for ams_unit in trays.get("ams", []):
             ams_id = str(ams_unit.get("id", 0))
             extruder_id = ams_extruder_map.get(ams_id)
             for index, tray in enumerate(ams_unit.get("tray", [])):
@@ -122,7 +127,7 @@ async def loaded_filaments(
                 entry["color_name"] = entry["color_name"] or color_name
 
         # External spools (vt_tray)
-        for vt in status.raw_data.get("vt_tray") or []:
+        for vt in trays.get("vt_tray") or []:
             vt_type = vt.get("tray_type")
             if not vt_type:
                 continue

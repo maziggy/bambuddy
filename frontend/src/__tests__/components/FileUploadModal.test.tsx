@@ -724,6 +724,25 @@ function signInWithoutClearPlate(permissions: string[] = []) {
   );
 }
 
+it.each([
+  ['a file', '/api/v1/library/files', 'plate.gcode.3mf'],
+  ['a ZIP', '/api/v1/library/files/extract-zip', 'bundle.zip'],
+])('sends external_spool_only for %s when ticked (#4128)', async (_what, path, name) => {
+  let url: URL | undefined;
+  server.use(
+    http.post(path, ({ request }) => {
+      url = new URL(request.url);
+      return HttpResponse.json({ id: 1, filename: name, file_type: '3mf', file_size: 1, extracted: 1, errors: [] });
+    }),
+  );
+  const user = userEvent.setup();
+  render(<FileUploadModal folderId={null} onClose={vi.fn()} onUploadComplete={vi.fn()} />);
+  await user.click(screen.getByRole('checkbox', { name: /External spool only/i }));
+  await user.upload(document.querySelector('input[type="file"]') as HTMLInputElement, new File(['x'], name));
+  await user.click(screen.getByRole('button', { name: /Upload \(1\)/i }));
+  await waitFor(() => expect(url?.searchParams.get('external_spool_only')).toBe('true'));
+});
+
 describe('FileUploadModal clears-plate option without printers:clear_plate (#3576)', () => {
   afterEach(() => {
     setAuthToken(null);

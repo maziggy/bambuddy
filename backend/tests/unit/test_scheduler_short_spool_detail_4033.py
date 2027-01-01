@@ -439,7 +439,7 @@ async def test_a_short_spool_is_never_marked_out_of_stock(ctx):
         patch.object(
             scheduler,
             "_missing_force_color_pairs",
-            MagicMock(side_effect=lambda pid, *a: [("PLA (Red)", red)] if pid == 1 else []),
+            MagicMock(side_effect=lambda pid, *a, **_: [("PLA (Red)", red)] if pid == 1 else []),
         ),
         patch.object(scheduler, "_count_override_color_matches", MagicMock(return_value=1)),
         patch.object(scheduler, "_cached_filament_shortfall_entries", MagicMock(return_value=[])),
@@ -547,3 +547,80 @@ class TestOneWording:
     )
     def test_a_saved_reason_is_read_by_its_grams(self, reason, short):
         assert bool(_SHORT_SPOOL_RE.search(reason)) is short
+
+
+class TestInventorySpoolName:
+    """#4178: the spool in the slot is named as the inventory names it, before the job's colour."""
+
+    async def _named_spool(self, ctx, name) -> None:
+        await _spool(ctx, 1, 0, 3, 20)
+        async with ctx.session_maker() as db:
+            row = (await db.execute(select(SpoolAssignment).where(SpoolAssignment.tray_id == 3))).scalar_one()
+            (await db.get(Spool, row.spool_id)).color_name = name
+            await db.commit()
+
+    @pytest.mark.asyncio
+    async def test_the_reason_and_notification_name_the_inventory_spool(self, ctx, tmp_path):
+        await _mode(ctx, hours="None")
+        await _catalog(ctx, ("Pink", PINK, "PLA Basic"))
+        await self._named_spool(ctx, "Sakura Pink")
+        item_id = await _job(
+            ctx,
+            tmp_path,
+            [(1, "PLA", PINK, 300, "GFA00")],
+            printer_id=1,
+            ams_mapping="[3]",
+            filament_overrides=_override("Pink"),
+        )
+
+        result = await _pass(ctx, PrintScheduler(), {1: [3]})
+
+        reason = "Waiting for filament: PLA Sakura Pink in A4 (20 g left, needs 300 g)"
+        assert (await _get(ctx, item_id)).waiting_reason == reason
+        assert result.waiting.await_args.kwargs["waiting_reason"] == reason
+
+    @pytest.mark.asyncio
+    async def test_a_spool_without_a_name_keeps_the_jobs_name(self, ctx, tmp_path):
+        await _mode(ctx, hours="None")
+        await self._named_spool(ctx, None)
+        item_id = await _job(
+            ctx,
+            tmp_path,
+            [(1, "PLA", PINK, 300, "GFA00")],
+            printer_id=1,
+            ams_mapping="[3]",
+            filament_overrides=_override("Pink"),
+        )
+
+        await _pass(ctx, PrintScheduler(), {1: [3]})
+
+        assert (await _get(ctx, item_id)).waiting_reason == (
+            "Waiting for filament: PLA Pink in A4 (20 g left, needs 300 g)"
+        )
+
+    @pytest.mark.asyncio
+    async def test_the_todo_entry_and_notification_filament_carry_the_name(self, ctx, tmp_path):
+        item_id = await _job(
+            ctx,
+            tmp_path,
+            [(1, "PLA", PINK, 300, "GFA00"), (2, "PLA", PINK, 50, "GFA00")],
+            printer_id=1,
+            ams_mapping="[3, 2]",
+            filament_overrides=_override("Pink"),
+        )
+        named = FilamentDeficit(1, 0, 3, "PLA", 300.0, 20.0, "Sakura Pink")
+        unnamed = FilamentDeficit(2, 0, 2, "PLA", 50.0, 5.0)
+        scheduler = PrintScheduler()
+
+        async with ctx.session_maker() as db:
+            item = await db.get(PrintQueueItem, item_id)
+            todo = await scheduler._deficit_todo_filaments(db, item, [named, unnamed])
+        filaments = scheduler._deficit_filaments(1, [named, unnamed])
+
+        assert [(f.color_name, [t.color_name for t in f.short_trays]) for f in todo] == [
+            ("Sakura Pink", ["Sakura Pink"]),
+            ("", [None]),
+        ]
+        assert [f.color_name for f in filaments] == ["Sakura Pink", None]
+        # The pinned short wait builds its notification from the To-do entry.
+        assert [f.color_name for f in scheduler._short_notice_filaments(1, todo)] == ["Sakura Pink", None]

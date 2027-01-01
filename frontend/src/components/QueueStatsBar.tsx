@@ -1,8 +1,9 @@
 import { Play, Clock, Timer, Weight, CheckCircle } from 'lucide-react';
 import { formatDuration } from '../utils/date';
+import { formatNumber } from '../utils/number';
 
 function formatWeight(g: number): string {
-  if (g >= 1000) return `${(g / 1000).toFixed(1)}kg`;
+  if (g >= 1000) return `${formatNumber(g / 1000, 1)}kg`;
   return `${Math.round(g)}g`;
 }
 

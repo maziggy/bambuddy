@@ -92,8 +92,12 @@ describe('SUPPORTED_CURRENCIES', () => {
     expect(getCurrencySymbol('sar')).toBe('\u20C1');
   });
 
-  it('has 35 entries', () => {
-    expect(SUPPORTED_CURRENCIES).toHaveLength(35);
+  it('contains ARS with the peso sign (#4188)', () => {
+    expect(SUPPORTED_CURRENCIES.find((c) => c.code === 'ARS')).toEqual({ code: 'ARS', label: 'ARS ($)' });
+  });
+
+  it('has 36 entries', () => {
+    expect(SUPPORTED_CURRENCIES).toHaveLength(36);
   });
 });
 

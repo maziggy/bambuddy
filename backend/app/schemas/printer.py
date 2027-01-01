@@ -184,6 +184,8 @@ class PrinterUpdate(IgnoresNullForRequiredColumns):
     location: str | None = None
     _location = field_validator("location")(normalize_location_name)
     is_active: bool | None = None
+    # Why the printer is in maintenance mode (#3800); null or blank clears it.
+    maintenance_reason: str | None = Field(default=None, max_length=200)
     auto_archive: bool | None = None
     print_hours_offset: float | None = None
     # Wear cost per printing hour (#694); null or 0 turns it off.
@@ -213,6 +215,11 @@ class PrinterUpdate(IgnoresNullForRequiredColumns):
     plate_detection_roi_birdseye: PlateDetectionROI | None = None  # #3870, null clears it
     wled_config: WLEDConfig | None = None
 
+    @field_validator("maintenance_reason", mode="before")
+    @classmethod
+    def _strip_maintenance_reason(cls, v: object) -> object:
+        return (v.strip() or None) if isinstance(v, str) else v
+
     @model_validator(mode="after")
     def _remaining_within_capacity(self):
         """Plates left can't exceed the capacity sent with it (#3575)."""
@@ -229,6 +236,7 @@ class PrinterResponse(PrinterBase):
     wled_config: WLEDStoredConfig | None = None
     id: int
     is_active: bool
+    maintenance_reason: str | None = None  # #3800
     nozzle_count: int = 1  # 1 or 2, auto-detected from MQTT
     # Whether the model is sold with both Standard and High Flow nozzles, so a
     # K-profile's flow type is a real choice rather than a meaningless field.

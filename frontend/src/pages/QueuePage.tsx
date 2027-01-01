@@ -69,6 +69,7 @@ import {
   Workflow,
   ThumbsUp,
   Eraser,
+  Spool,
   ListChecks,
   Flame,
   Tag,
@@ -107,6 +108,7 @@ import { buildLoadedFilaments, type LoadedFilament } from '../hooks/useFilamentM
 import { useExternalSlots } from '../utils/externalSlot';
 import { hasGcodeSnippets, useUiSettings } from '../hooks/useUiSettings';
 import { formatWaitingReason, isPlateConfirmationWaitingReason, isShortFilamentWaitingReason } from '../utils/waitingReason';
+import { formatNumber } from '../utils/number';
 
 
 type QueueFilamentDisplay = {
@@ -317,7 +319,7 @@ function QueueFilamentList({ filaments }: { filaments: QueueFilamentDisplay[] })
 }
 
 function formatWeight(g: number, useKg = false): string {
-  if (useKg && g >= 1000) return `${(g / 1000).toFixed(1)}kg`;
+  if (useKg && g >= 1000) return `${formatNumber(g / 1000, 1)}kg`;
   return `${Math.round(g)}g`;
 }
 
@@ -407,6 +409,7 @@ function BulkEditModal({
   const [useAms, setUseAms] = useState<boolean | 'unchanged'>('unchanged');
   const [confirmOutcome, setConfirmOutcome] = useState<boolean | 'unchanged'>('unchanged');
   const [clearsPlate, setClearsPlate] = useState<boolean | 'unchanged'>('unchanged');
+  const [externalSpoolOnly, setExternalSpoolOnly] = useState<boolean | 'unchanged'>('unchanged');
   const [nozzleOffsetCali, setNozzleOffsetCali] = useState<CalibrationMode | 'unchanged'>('unchanged');
   // The jobs' own label (#3847): set one for all of them, or remove it.
   const [labelMode, setLabelMode] = useState<'unchanged' | 'set' | 'clear'>('unchanged');
@@ -432,6 +435,7 @@ function BulkEditModal({
     if (useAms !== 'unchanged') data.use_ams = useAms;
     if (confirmOutcome !== 'unchanged') data.confirm_outcome = confirmOutcome;
     if (clearsPlate !== 'unchanged') data.clears_plate = clearsPlate;
+    if (externalSpoolOnly !== 'unchanged') data.external_spool_only = externalSpoolOnly;
     if (nozzleOffsetCali !== 'unchanged') data.nozzle_offset_cali = nozzleOffsetCali;
     if (labelMode === 'set' && labelText.trim()) data.label = labelText;
     if (labelMode === 'clear') data.label = null;
@@ -441,7 +445,7 @@ function BulkEditModal({
   const hasChanges = printerId !== 'unchanged' || manualStart !== 'unchanged' || autoOffAfter !== 'unchanged' ||
     requirePreviousSuccess !== 'unchanged' || bedLevelling !== 'unchanged' || flowCali !== 'unchanged' ||
     vibrationCali !== 'unchanged' || layerInspect !== 'unchanged' || timelapse !== 'unchanged' || useAms !== 'unchanged' ||
-    confirmOutcome !== 'unchanged' || clearsPlate !== 'unchanged' || nozzleOffsetCali !== 'unchanged' || gcodeInjection !== 'unchanged' || labelMode === 'clear' || (labelMode === 'set' && !!labelText.trim());
+    confirmOutcome !== 'unchanged' || clearsPlate !== 'unchanged' || externalSpoolOnly !== 'unchanged' || nozzleOffsetCali !== 'unchanged' || gcodeInjection !== 'unchanged' || labelMode === 'clear' || (labelMode === 'set' && !!labelText.trim());
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
@@ -543,6 +547,15 @@ function BulkEditModal({
                   t={t}
                 />
                 <p className="text-[11px] text-bambu-gray mt-0.5">{t('queue.bulkEdit.clearsPlateHint')}</p>
+              </div>
+              <div title={t('queue.bulkEdit.externalSpoolHint')}>
+                <TriStateToggle
+                  label={t('queue.bulkEdit.externalSpool')}
+                  value={externalSpoolOnly}
+                  onChange={setExternalSpoolOnly}
+                  t={t}
+                />
+                <p className="text-[11px] text-bambu-gray mt-0.5">{t('queue.bulkEdit.externalSpoolHint')}</p>
               </div>
               {hasDualNozzlePrinter && (
                 <CalibrationModeToggle label={t('queue.bulkEdit.nozzleOffsetCali')} value={nozzleOffsetCali} onChange={setNozzleOffsetCali} t={t} />
@@ -1194,6 +1207,26 @@ function SortableQueueItem({
                 >
                   <Eraser className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
                   {partial ? t('queue.badges.clearsPlatePartial') : t('queue.badges.clearsPlate')}
+                </span>
+              );
+            })()}
+            {(() => {
+              // "External spool only" (#4128), per alternative as above.
+              const variants = item.status === 'pending' ? (item.variants ?? []) : [];
+              const flagged = variants.filter((v) => v.external_spool_only);
+              const partial = variants.length > 1 && flagged.length > 0 && flagged.length < variants.length;
+              if (!partial && !item.external_spool_only) return null;
+              return (
+                <span
+                  title={
+                    partial
+                      ? t('queue.badges.externalSpoolPartialTitle', { models: flagged.map((v) => v.target_model).join(' / ') })
+                      : t('queue.badges.externalSpoolTitle')
+                  }
+                  className="text-[10px] sm:text-xs px-1.5 sm:px-2 py-0.5 bg-cyan-50 dark:bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 rounded-full border border-cyan-200 dark:border-cyan-500/20 flex items-center gap-1"
+                >
+                  <Spool className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
+                  {partial ? t('queue.badges.externalSpoolPartial') : t('queue.badges.externalSpool')}
                 </span>
               );
             })()}
@@ -2153,17 +2186,27 @@ export function QueuePage() {
   // Resume-after-failure banner. History has its own paged query below. This
   // used to be the whole queue, history included, every five seconds; on a
   // farm that was thousands of rows and stalled the server.
-  const activeStatuses = filterStatus
+  const isTimeline = activeTab === 'timeline';
+  // The forecast needs the running print and every preceding queued job, even
+  // if the current filter hides them. Keep the existing server-side status
+  // filter on the other tabs.
+  const activeStatuses = !isTimeline && filterStatus
     ? (ACTIVE_STATUSES.includes(filterStatus) ? filterStatus : null)
     : ACTIVE_STATUSES.join(',');
   const { data: activeQueue, isLoading } = useQuery({
     queryKey: ['queue', filterPrinter, activeStatuses],
     queryFn: () => api.getQueue(filterPrinter || undefined, activeStatuses ?? undefined),
     refetchInterval: 5000,
-    // A finished status selected in the filter leaves nothing active to show
+    // Outside Timeline a finished status leaves nothing active to show
     enabled: activeStatuses !== null,
   });
-  const queue = activeStatuses === null ? EMPTY_QUEUE : activeQueue;
+  const queue = useMemo(() => {
+    if (activeStatuses === null) return EMPTY_QUEUE;
+    // Keep counters and the rest of the page consistent with the filters.
+    return isTimeline && filterStatus
+      ? activeQueue?.filter(item => item.status === filterStatus)
+      : activeQueue;
+  }, [activeStatuses, activeQueue, isTimeline, filterStatus]);
 
   // One page of history at a time, filtered and sorted on the server.
   // "Show more" asks for a longer first page rather than appending, so a
@@ -2403,12 +2446,14 @@ export function QueuePage() {
       if (p.location) locations.add(p.location);
     });
     // Also include locations from queue items (for model-based assignments)
-    queue?.forEach(item => {
+    (isTimeline ? activeQueue : queue)?.forEach(item => {
       if (item.target_location) locations.add(item.target_location);
     });
     historyPage?.locations.forEach(location => locations.add(location));
+    // Keep the picked location selectable even when no job on this tab has it
+    if (filterLocation) locations.add(filterLocation);
     return Array.from(locations).sort();
-  }, [printers, queue, historyPage?.locations]);
+  }, [printers, queue, isTimeline, activeQueue, historyPage?.locations, filterLocation]);
 
   // Helper to check if a queue item matches the location filter
   const matchesLocationFilter = useCallback((item: PrintQueueItem): boolean => {
@@ -2427,6 +2472,12 @@ export function QueuePage() {
     const wanted = filterLabel.trim().toLowerCase();
     return !wanted || (item.label ?? '').toLowerCase().includes(wanted);
   }, [filterLabel]);
+
+  const matchesTimelineFilter = useCallback((item: PrintQueueItem): boolean => {
+    return (!filterStatus || item.status === filterStatus)
+      && matchesLocationFilter(item)
+      && matchesLabelFilter(item);
+  }, [filterStatus, matchesLocationFilter, matchesLabelFilter]);
 
   const pendingItems = useMemo(() => {
     let items = queue?.filter(i => i.status === 'pending') || [];
@@ -2603,15 +2654,16 @@ export function QueuePage() {
     return () => clearInterval(id);
   }, [hasEtas]);
 
-  // The Timeline also needs live status for pinned jobs waiting for a plate:
-  // a plate hold alone does not say whether the printer is idle or connected.
+  // The Timeline needs live status for hidden running jobs and pinned jobs
+  // waiting for plate confirmation, even when filters hide those jobs.
   const printerStatusIds = useMemo(() => {
     const ids = new Set<number>();
-    activeItems.forEach(item => {
-      if (item.printer_id) ids.add(item.printer_id);
+    const items = isTimeline ? activeQueue ?? EMPTY_QUEUE : activeItems;
+    items.forEach(item => {
+      if (item.status === 'printing' && item.printer_id) ids.add(item.printer_id);
     });
-    if (activeTab === 'timeline') {
-      for (const item of queue ?? []) {
+    if (isTimeline) {
+      for (const item of items) {
         if (item.status === 'pending' && !item.manual_start && item.printer_id != null &&
             isPlateConfirmationWaitingReason(item.waiting_reason)) {
           ids.add(item.printer_id);
@@ -2619,7 +2671,7 @@ export function QueuePage() {
       }
     }
     return Array.from(ids);
-  }, [activeItems, activeTab, queue]);
+  }, [isTimeline, activeQueue, activeItems]);
 
   // Fetch printer statuses for the printers the current view needs.
   const printerStatusQueries = useQueries({
@@ -3286,7 +3338,11 @@ export function QueuePage() {
         )
       ) : isLoading || (activeTab === 'history' && historyLoading) ? (
         <div className="text-center py-12 text-bambu-gray">{t('common.loading')}</div>
-      ) : queue?.length === 0 && !historyLoading && historyTotal === 0 ? (
+      ) : isTimeline && filterStatus && !['pending', 'printing'].includes(filterStatus) ? (
+        <div className="p-3 rounded-lg border border-bambu-dark-tertiary bg-bambu-dark/40 text-xs text-bambu-gray">
+          {t('queue.timeline.activeOnly')}
+        </div>
+      ) : !isTimeline && queue?.length === 0 && !historyLoading && historyTotal === 0 ? (
         <Card className="p-12 text-center border-dashed">
           <Calendar className="w-16 h-16 text-bambu-gray mx-auto mb-4 opacity-50" />
           <h3 className="text-xl font-medium text-white mb-2">{t('queue.empty.title')}</h3>
@@ -3296,7 +3352,8 @@ export function QueuePage() {
         </Card>
       ) : activeTab === 'timeline' ? (
         <QueueTimelineView
-          queueItems={queue || []}
+          queueItems={activeQueue ?? EMPTY_QUEUE}
+          matchesFilter={matchesTimelineFilter}
           printers={printers || []}
           printerStatuses={printerStatusMap}
           sjfEnabled={settings?.queue_shortest_first ?? false}

@@ -6162,6 +6162,10 @@ async def _run_migrations(conn):
     # Nullable: without one the normal rate covers abrasive filament too.
     await _safe_execute(conn, f"ALTER TABLE printers ADD COLUMN abrasive_wear_cost_per_hour {float_type}")
 
+    # Migration: why a printer is in maintenance mode (#3800). Nullable: the
+    # reason is optional, and printers already in maintenance have none.
+    await _safe_execute(conn, "ALTER TABLE printers ADD COLUMN maintenance_reason VARCHAR(200)")
+
     # Migration: a printer's place in the pick order of "Any model" jobs (#2915).
     # Nullable: no printer has one until the order setting is "priority" and one is set.
     await _safe_execute(conn, "ALTER TABLE printers ADD COLUMN dispatch_priority INTEGER")
@@ -6380,6 +6384,11 @@ async def _run_migrations(conn):
                     "(SELECT id FROM print_queue WHERE clears_plate = TRUE AND status = 'pending')"
                 )
             )
+
+    # Migration: the file / job / alternative / archive prints from the external
+    # spool only (#4128). False keeps every existing row matching the AMS too.
+    for _table in ("library_files", "print_queue", "print_queue_variants", "print_archives"):
+        await _safe_execute(conn, f"ALTER TABLE {_table} ADD COLUMN external_spool_only BOOLEAN DEFAULT FALSE NOT NULL")
 
     # Migration: each video's size in a timelapse baseline read during the
     # print (#3788). Nullable, no default: every existing baseline was read at

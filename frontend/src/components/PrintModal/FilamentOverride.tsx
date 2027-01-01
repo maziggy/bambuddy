@@ -12,6 +12,7 @@ import { useFilamentLabels } from './useFilamentLabels';
 import { useFilamentPolicies } from '../../hooks/useFilamentPolicies';
 import { filamentAllowed, filamentName } from '../../utils/filamentScope';
 import type { FilamentReqsData } from './types';
+import { formatDecimal } from '../../utils/number';
 
 /** A slot's override. `tray_info_idx` is set only for an inventory pick whose
  *  spool resolves to a specific Bambu variant (#3590). */
@@ -29,9 +30,9 @@ export interface FilamentOverrideEntry {
   colorName?: string;
 }
 
-/** "350 g" below a kilogram, else "1.4 kg", in the UI language's number format (#3590). */
-function formatStockWeight(grams: number, fmt: Intl.NumberFormat): string {
-  return grams < 1000 ? `${fmt.format(Math.round(grams))} g` : `${fmt.format(grams / 1000)} kg`;
+/** "350 g" below a kilogram, else "1.4 kg", in the chosen number format (#3590, #4189). */
+function formatStockWeight(grams: number): string {
+  return grams < 1000 ? `${formatDecimal(Math.round(grams), 1)} g` : `${formatDecimal(grams / 1000, 1)} kg`;
 }
 
 /** Value of an inventory row: `TYPE|COLOR|IDX`. The trailing separator is kept
@@ -128,11 +129,7 @@ export function FilamentOverride({
   plateLabel,
   showHint = true,
 }: FilamentOverrideProps) {
-  const { t, i18n } = useTranslation();
-  const numberFormat = useMemo(
-    () => new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 }),
-    [i18n.language],
-  );
+  const { t } = useTranslation();
 
   // Per-slot sub-brand + material-disambiguated colour labels (#1718). The
   // shared hook fronts the three queries that power the resolution so this
@@ -213,7 +210,7 @@ export function FilamentOverride({
           : t('printModal.stockHintCount', '{{count}} spools', { count: f.spool_count })
       }`;
     }
-    const weight = formatStockWeight(f.remaining_grams, numberFormat);
+    const weight = formatStockWeight(f.remaining_grams);
     return ` · ${
       f.spool_count === 1
         ? t('printModal.stockHintOne', '1 spool · {{weight}}', { weight })
@@ -330,8 +327,8 @@ export function FilamentOverride({
               }
             } else if (!weightUnknown(selectedInventory) && selectedInventory.remaining_grams < required) {
               stockWarning = t('printModal.stockShortWarning', 'This job needs {{required}} g of this filament; the inventory has {{remaining}} g.', {
-                required: numberFormat.format(Math.ceil(required)),
-                remaining: numberFormat.format(Math.floor(selectedInventory.remaining_grams)),
+                required: formatDecimal(Math.ceil(required), 1),
+                remaining: formatDecimal(Math.floor(selectedInventory.remaining_grams), 1),
               });
             }
           }

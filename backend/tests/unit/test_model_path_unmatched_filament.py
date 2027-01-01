@@ -79,7 +79,9 @@ class TestChoosingAPrinter:
             patch("backend.app.services.print_scheduler.printer_manager.is_connected", MagicMock(return_value=True)),
             patch.object(scheduler, "_is_printer_idle", MagicMock(return_value=True)),
             patch.object(
-                scheduler, "_count_override_color_matches", MagicMock(side_effect=lambda pid, o: 2 if pid == 2 else 1)
+                scheduler,
+                "_count_override_color_matches",
+                MagicMock(side_effect=lambda pid, o, **_: 2 if pid == 2 else 1),
             ),
         ):
             async with queue_db.session_maker() as db:

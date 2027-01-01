@@ -246,7 +246,7 @@ import { ams3hDryerGridColumns, rackSlotGridColumns, rackSlotGridPlacement, amsU
 import { externalSlotLink, externalSlotName, useExternalSlots } from '../utils/externalSlot';
 import { ExternalSlotSettingsModal } from '../components/ExternalSlotSettingsModal';
 import { EXTERNAL_AMS_ID, RACK_SLOT_COUNT, externalHotend, isRackAms, rackSlotCount, externalSlotIndex, isExternalTray, layoutAmsType, locateTray, trayLayoutOf } from '../utils/trayIds';
-import { MAX_CHAMBER_TEMP_C, PANDA_BREATH_MAX_TARGET_C, getPrinterImage, getWifiStrength, filterCompatibleQueueItems, isPrinterCurrentlyDispatchable, IDLE_PRINTER_STATES } from '../utils/printer';
+import { MAX_CHAMBER_TEMP_C, PANDA_BREATH_MAX_TARGET_C, getPrinterImage, getWifiStrength, filterCompatibleQueueItems, externalSpoolSets, isPrinterCurrentlyDispatchable, IDLE_PRINTER_STATES } from '../utils/printer';
 import { FilamentSlotCircle } from '../components/FilamentSlotCircle';
 import { Collapsible } from '../components/Collapsible';
 import { ConnectionDiagnosticModal, DiagnosticChecklist } from '../components/ConnectionDiagnostic';
@@ -2725,6 +2725,9 @@ function PrinterCard({
     return variants;
   }, [status?.ams, status?.vt_tray]);
 
+  // The same for the external spools alone, for jobs that print from nothing else (#4128)
+  const externalSpools = useMemo(() => externalSpoolSets(status), [status]);
+
   // Fetch cloud filament info for tooltips (name includes color, also has K value)
   const { data: filamentInfo } = useQuery({
     queryKey: ['filamentInfo', trayInfoIds],
@@ -2934,8 +2937,8 @@ function PrinterCard({
   // An empty Set means no filaments are loaded — jobs requiring specific types are incompatible.
   const queueCount = useMemo(() => {
     if (!queueItems?.length) return 0;
-    return filterCompatibleQueueItems(queueItems, loadedFilamentTypes, loadedFilaments, loadedVariants, printer.model).length;
-  }, [queueItems, loadedFilamentTypes, loadedFilaments, loadedVariants, printer.model]);
+    return filterCompatibleQueueItems(queueItems, loadedFilamentTypes, loadedFilaments, loadedVariants, printer.model, externalSpools).length;
+  }, [queueItems, loadedFilamentTypes, loadedFilaments, loadedVariants, printer.model, externalSpools]);
 
   // Fetch currently printing queue item to show who started it (Issue #206)
   const { data: printingQueueItems } = useQuery({
@@ -3832,11 +3835,16 @@ function PrinterCard({
   // metrics, and the print picker — so flipping this flag puts the printer
   // out of service across every consumer in one place. Used from the
   // overflow menu and EditPrinterModal.
+  // Reason typed in the enter dialog (#3800)
+  const [maintenanceReason, setMaintenanceReason] = useState('');
   const maintenanceMutation = useMutation({
-    mutationFn: (isActive: boolean) => api.updatePrinter(printer.id, { is_active: isActive }),
-    onSuccess: (_data, isActive) => {
+    mutationFn: ({ isActive, reason }: { isActive: boolean; reason?: string }) =>
+      api.updatePrinter(printer.id, isActive ? { is_active: true } : { is_active: false, maintenance_reason: reason?.trim() || null }),
+    onSuccess: (_data, { isActive }) => {
       queryClient.invalidateQueries({ queryKey: ['printers'] });
       queryClient.invalidateQueries({ queryKey: ['printerStatus', printer.id] });
+      // Cleared only once saved, so a failed save keeps the typed reason
+      if (!isActive) setMaintenanceReason('');
       showToast(
         isActive
           ? t('printers.maintenance.toastExited', { name: printer.name })
@@ -3847,17 +3855,12 @@ function PrinterCard({
     onError: (error: Error) => showToast(error.message || t('printers.toast.failedToUpdateSetting'), 'error'),
   });
 
-  // Confirm before entering maintenance on a printing printer (entering mode
-  // disconnects MQTT, which stops progress tracking + completion notifications
-  // for the in-flight job).
+  // Entering maintenance asks for an optional reason (#3800). On a printing
+  // printer the same dialog warns: entering the mode disconnects MQTT, which
+  // stops progress tracking + completion notifications for the in-flight job.
   const [confirmMaintenanceEnter, setConfirmMaintenanceEnter] = useState(false);
-  const handleEnterMaintenance = () => {
-    if (status?.state === 'RUNNING' || status?.state === 'PAUSE') {
-      setConfirmMaintenanceEnter(true);
-    } else {
-      maintenanceMutation.mutate(false);
-    }
-  };
+  const isMidPrint = status?.state === 'RUNNING' || status?.state === 'PAUSE';
+  const handleEnterMaintenance = () => setConfirmMaintenanceEnter(true);
 
   // Query for printable objects (for skip functionality)
   // Fetch when printing with 2+ objects OR when modal is open
@@ -4608,7 +4611,7 @@ function PrinterCard({
               if (printer.is_active !== false) {
                 handleEnterMaintenance();
               } else {
-                maintenanceMutation.mutate(true);
+                maintenanceMutation.mutate({ isActive: true });
               }
             }}
             title={!hasPermission('printers:update') ? t('printers.permission.noEdit') : undefined}
@@ -4959,7 +4962,7 @@ function PrinterCard({
               {printer.is_active === false ? (
                 <span
                   className="flex items-center gap-1.5 px-2 py-1 rounded-full text-xs bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-400"
-                  title={t('printers.maintenance.subtitle')}
+                  title={printer.maintenance_reason || t('printers.maintenance.subtitle')}
                 >
                   <Wrench className="w-[var(--pc-i3,0.75rem)] h-[var(--pc-i3,0.75rem)]" />
                   {t('printers.maintenance.pillLabel')}
@@ -5272,10 +5275,14 @@ function PrinterCard({
           // out-of-service.
           <>
             {viewMode === 'compact' ? (
-              <div className="mt-2 flex items-center gap-2 px-2 py-1.5 rounded-full bg-amber-50 dark:bg-amber-500/15 border border-amber-300 dark:border-amber-500/30">
+              <div
+                className="mt-2 flex items-center gap-2 px-2 py-1.5 rounded-full bg-amber-50 dark:bg-amber-500/15 border border-amber-300 dark:border-amber-500/30"
+                title={printer.maintenance_reason || undefined}
+              >
                 <Wrench className="w-[var(--pc-i3,0.75rem)] h-[var(--pc-i3,0.75rem)] text-amber-600 dark:text-amber-400 shrink-0" />
                 <span className="text-[length:var(--pc-t11,11px)] text-amber-700 dark:text-amber-400 font-medium truncate">
                   {t('printers.maintenance.pillLabel')}
+                  {printer.maintenance_reason && `: ${printer.maintenance_reason}`}
                 </span>
               </div>
             ) : (
@@ -5292,6 +5299,9 @@ function PrinterCard({
                     <p className="text-sm text-amber-700 dark:text-amber-400 font-medium">
                       {t('printers.maintenance.title')}
                     </p>
+                    {printer.maintenance_reason && (
+                      <p className="text-sm text-white mt-0.5 break-words">{printer.maintenance_reason}</p>
+                    )}
                     <p className="text-xs text-bambu-gray mt-0.5">
                       {t('printers.maintenance.subtitle')}
                     </p>
@@ -5300,7 +5310,7 @@ function PrinterCard({
                     variant="secondary"
                     size="sm"
                     disabled={maintenanceMutation.isPending || !hasPermission('printers:update')}
-                    onClick={() => maintenanceMutation.mutate(true)}
+                    onClick={() => maintenanceMutation.mutate({ isActive: true })}
                     title={!hasPermission('printers:update') ? t('printers.permission.noEdit') : undefined}
                   >
                     {t('printers.maintenance.exitButton')}
@@ -5564,6 +5574,7 @@ function PrinterCard({
                         loadedFilamentTypes={loadedFilamentTypes}
                         loadedFilaments={loadedFilaments}
                         loadedVariants={loadedVariants}
+                        externalSpools={externalSpools}
                         variant="panelExtension"
                       />
                     </div>
@@ -8607,22 +8618,28 @@ function PrinterCard({
         />
       )}
 
-      {/* Maintenance Mode mid-print confirmation (#1476) — entering maintenance
-          disconnects MQTT, which stops progress tracking + completion
-          notifications for the in-flight job. Idle / FINISH / FAILED states
-          skip this dialog and toggle directly. */}
+      {/* Entering Maintenance Mode (#1476): takes the optional reason (#3800).
+          On a printing printer it also warns, because entering disconnects
+          MQTT, which stops progress tracking + completion notifications for
+          the in-flight job. */}
       {confirmMaintenanceEnter && (
         <ConfirmModal
-          title={t('printers.maintenance.confirmMidPrintTitle')}
-          message={t('printers.maintenance.confirmMidPrintMessage', { name: printer.name })}
+          title={t(isMidPrint ? 'printers.maintenance.confirmMidPrintTitle' : 'printers.maintenance.menuEnter')}
+          message={t(isMidPrint ? 'printers.maintenance.confirmMidPrintMessage' : 'printers.maintenance.confirmMessage', { name: printer.name })}
           confirmText={t('printers.maintenance.menuEnter')}
-          variant="danger"
+          variant={isMidPrint ? 'danger' : 'default'}
+          dismissible={maintenanceReason.trim() === ''}
           onConfirm={() => {
-            maintenanceMutation.mutate(false);
+            maintenanceMutation.mutate({ isActive: false, reason: maintenanceReason });
             setConfirmMaintenanceEnter(false);
           }}
-          onCancel={() => setConfirmMaintenanceEnter(false)}
-        />
+          onCancel={() => {
+            setMaintenanceReason('');
+            setConfirmMaintenanceEnter(false);
+          }}
+        >
+          <MaintenanceReasonField id={`maintenance_reason_${printer.id}`} value={maintenanceReason} onChange={setMaintenanceReason} autoFocus />
+        </ConfirmModal>
       )}
 
       {/* Power Off Confirmation */}
@@ -10207,6 +10224,38 @@ function FirmwareUpdateModal({
   );
 }
 
+/** Why a printer is in maintenance mode, optional (#3800). */
+function MaintenanceReasonField({
+  id,
+  value,
+  onChange,
+  autoFocus,
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  autoFocus?: boolean;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div>
+      <label htmlFor={id} className="block text-sm text-bambu-gray mb-1">
+        {t('printers.maintenance.reasonLabel')}
+      </label>
+      <input
+        type="text"
+        id={id}
+        value={value}
+        maxLength={200}
+        autoFocus={autoFocus}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={t('printers.maintenance.reasonPlaceholder')}
+        className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
+      />
+    </div>
+  );
+}
+
 function EditPrinterModal({
   printer,
   onClose,
@@ -10226,6 +10275,7 @@ function EditPrinterModal({
     location: printer.location || '',
     auto_archive: printer.auto_archive,
     is_active: printer.is_active,
+    maintenance_reason: printer.maintenance_reason ?? '',
     wear_cost_per_hour: printer.wear_cost_per_hour ? String(printer.wear_cost_per_hour) : '',
     abrasive_wear_cost_per_hour: printer.abrasive_wear_cost_per_hour ? String(printer.abrasive_wear_cost_per_hour) : '',
     dispatch_priority: printer.dispatch_priority != null ? String(printer.dispatch_priority) : '',
@@ -10312,6 +10362,12 @@ function EditPrinterModal({
     const plateCapacityValue = form.plate_capacity.trim() === '' || !(capacityRaw > 0) ? null : Math.min(999, capacityRaw);
     if (plateCapacityValue !== (printer.plate_capacity ?? null)) {
       data.plate_capacity = plateCapacityValue;
+    }
+    // Only sent when changed, so a stale form can't bring back an old
+    // reason; the server clears it when maintenance mode is off (#3800)
+    const reasonValue = form.maintenance_reason.trim() || null;
+    if (!form.is_active && reasonValue !== (printer.maintenance_reason ?? null)) {
+      data.maintenance_reason = reasonValue;
     }
     // Display setting (#3575): only sent when changed
     if (form.plate_changer_show_count !== (printer.plate_changer_show_count ?? true)) {
@@ -10591,6 +10647,15 @@ function EditPrinterModal({
               <p className="text-xs text-bambu-gray/70 mt-1 ml-6">
                 {t('printers.maintenance.editFieldHelp')}
               </p>
+              {!form.is_active && (
+                <div className="mt-2 ml-6">
+                  <MaintenanceReasonField
+                    id="edit_maintenance_reason"
+                    value={form.maintenance_reason}
+                    onChange={(maintenance_reason) => setForm({ ...form, maintenance_reason })}
+                  />
+                </div>
+              )}
             </div>
             {saveWarning ? (
               <div className="rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/30 p-3 space-y-3">
@@ -10703,7 +10768,7 @@ function PowerDropdownItem({
         }`}
       >
         <Power className="w-3 h-3" />
-        {isPowering ? '...' : t('common.on')}
+        {isPowering ? '...' : t('smartPlugs.on')}
       </button>
     </div>
   );

@@ -43,6 +43,7 @@ If you sponsor and your name isn't here within 48h, please write an email to mar
 - [@Heidelberger2000](https://github.com/Heidelberger2000)
 - [@JmanB52D](https://github.com/JmanB52D)
 - [@Justmehol](https://github.com/Justmehol)
+- [@jdubb1](https://github.com/jdubb1)
 
 ## Backers ($5/mo+)
 
@@ -79,6 +80,8 @@ If you sponsor and your name isn't here within 48h, please write an email to mar
 - [@FalconFour](https://github.com/FalconFour)
 - [@AlexGadd](https://github.com/AlexGadd)
 - [@ydkmlt84](https://github.com/ydkmlt84)
+- [@salt-peter431](https://github.com/salt-peter431)
+
 ---
 
 ## One-time and historical supporters

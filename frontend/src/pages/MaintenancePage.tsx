@@ -52,6 +52,7 @@ import { maintenanceTypeLabel } from '../utils/maintenanceTypeNames';
 import { MaintenanceLogCleanupModal } from '../components/MaintenanceLogCleanupModal';
 import { useToast } from '../contexts/ToastContext';
 import { useAuth } from '../contexts/AuthContext';
+import { formatNumber } from '../utils/number';
 
 // Icon mapping for maintenance types
 const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -93,7 +94,7 @@ function isCountedType(type: MaintenanceIntervalType): boolean {
 function formatGrams(value: number): string {
   if (Math.abs(value) >= 1000) {
     const kg = value / 1000;
-    return `${kg < 10 ? kg.toFixed(1) : Math.round(kg)} kg`;
+    return `${kg < 10 ? formatNumber(kg, 1) : Math.round(kg)} kg`;
   }
   return `${Math.round(value)} g`;
 }
@@ -157,13 +158,13 @@ function formatDuration(value: number, type: MaintenanceIntervalType, t?: TFunct
   } else {
     // Print hours - convert to readable units
     if (value < 1) return `${Math.round(value * 60)}m`;
-    if (value < 24) return `${value < 10 ? value.toFixed(1) : Math.round(value)}h`;
+    if (value < 24) return `${value < 10 ? formatNumber(value, 1) : Math.round(value)}h`;
     // 24+ hours: show as days of print time
     const days = value / 24;
-    if (days < 7) return `${days < 2 ? days.toFixed(1) : Math.round(days)}d`;
+    if (days < 7) return `${days < 2 ? formatNumber(days, 1) : Math.round(days)}d`;
     // 7+ days: show as weeks of print time
     const weeks = days / 7;
-    if (weeks < 12) return `${weeks < 2 ? weeks.toFixed(1) : Math.round(weeks)}w`;
+    if (weeks < 12) return `${weeks < 2 ? formatNumber(weeks, 1) : Math.round(weeks)}w`;
     // 12+ weeks: show as months of print time
     return `${Math.round(weeks / 4)}mo`;
   }

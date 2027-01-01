@@ -1,0 +1,200 @@
+2027-01-01 16:49:26,435 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 16:49:56,455 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 16:49:56,461 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 16:49:56,461 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 16:50:26,483 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 16:50:26,487 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 16:50:26,487 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 16:50:56,507 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 16:50:56,512 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 16:50:56,512 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 16:51:26,530 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 16:51:26,535 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 16:51:26,536 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 16:51:54,053 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 2
+2027-01-01 16:51:54,053 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2027-01-01 16:51:55,783 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 178484 bytes
+2027-01-01 16:51:55,783 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 178484 bytes
+2027-01-01 16:51:56,557 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 16:51:56,561 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 16:51:56,561 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 16:52:26,580 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 16:52:26,584 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 16:52:26,585 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 16:52:56,603 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 16:52:56,608 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 16:52:56,608 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 16:53:26,626 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 16:53:26,632 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 16:53:26,632 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 16:53:45,964 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 2
+2027-01-01 16:53:45,965 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2027-01-01 16:53:47,797 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 145158 bytes
+2027-01-01 16:53:47,797 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 145158 bytes
+2027-01-01 16:53:56,650 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 16:53:56,655 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 16:53:56,655 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 16:54:16,119 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2027-01-01 16:54:26,675 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 16:54:26,680 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 16:54:26,680 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 16:54:50,763 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 2
+2027-01-01 16:54:50,763 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2027-01-01 16:54:52,971 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 156480 bytes
+2027-01-01 16:54:52,972 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 156480 bytes
+2027-01-01 16:54:56,701 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 16:54:56,706 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 16:54:56,706 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 16:55:26,725 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 16:55:26,731 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 16:55:26,731 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 16:55:56,750 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 16:55:56,755 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 16:55:56,755 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 16:56:13,065 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 2
+2027-01-01 16:56:13,066 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2027-01-01 16:56:14,786 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 155164 bytes
+2027-01-01 16:56:14,786 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 155164 bytes
+2027-01-01 16:56:26,777 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 16:56:26,783 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 16:56:26,783 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 16:56:56,803 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 16:56:56,807 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 16:56:56,807 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 16:57:26,827 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 16:57:26,831 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 16:57:26,831 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 16:57:32,407 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 2
+2027-01-01 16:57:32,408 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2027-01-01 16:57:34,154 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 158639 bytes
+2027-01-01 16:57:34,154 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 158639 bytes
+2027-01-01 16:57:56,852 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 16:57:56,857 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 16:57:56,857 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 16:58:26,880 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 16:58:26,885 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 16:58:26,885 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 16:58:51,497 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 2
+2027-01-01 16:58:51,498 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2027-01-01 16:58:53,436 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 145319 bytes
+2027-01-01 16:58:53,437 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 145319 bytes
+2027-01-01 16:58:56,906 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 16:58:56,910 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 16:58:56,911 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 16:59:16,125 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2027-01-01 16:59:26,928 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 16:59:26,933 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 16:59:26,933 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 16:59:56,952 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 16:59:56,958 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 16:59:56,958 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 17:00:00,004 WARNING [backend.app.utils.local_time] [-] Unrecognised TZ env value 'UTC+2:00', falling back to UTC
+2027-01-01 17:00:09,227 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 2
+2027-01-01 17:00:09,227 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2027-01-01 17:00:10,991 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 169431 bytes
+2027-01-01 17:00:10,991 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 169431 bytes
+2027-01-01 17:00:26,978 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 17:00:26,984 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 17:00:26,984 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 17:00:57,002 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 17:00:57,007 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 17:00:57,007 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 17:01:27,029 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 17:01:27,034 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 17:01:27,034 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 17:01:27,236 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 2
+2027-01-01 17:01:27,237 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2027-01-01 17:01:29,102 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 165175 bytes
+2027-01-01 17:01:29,103 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 165175 bytes
+2027-01-01 17:01:57,052 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 17:01:57,056 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 17:01:57,057 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 17:02:27,076 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 17:02:27,081 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 17:02:27,081 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 17:02:51,936 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 2
+2027-01-01 17:02:51,937 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2027-01-01 17:02:53,898 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 160897 bytes
+2027-01-01 17:02:53,898 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 160897 bytes
+2027-01-01 17:02:57,102 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 17:02:57,107 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 17:02:57,107 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 17:03:27,125 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 17:03:27,131 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 17:03:27,131 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 17:03:57,148 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 17:03:57,153 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 17:03:57,154 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 17:04:16,133 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2027-01-01 17:04:16,747 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 2
+2027-01-01 17:04:16,747 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2027-01-01 17:04:18,807 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 147105 bytes
+2027-01-01 17:04:18,808 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 147105 bytes
+2027-01-01 17:04:27,174 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 17:04:27,180 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 17:04:27,180 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 17:04:57,201 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 17:04:57,206 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 17:04:57,206 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 17:05:27,225 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 17:05:27,230 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 17:05:27,230 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 17:05:40,541 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 2
+2027-01-01 17:05:40,542 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2027-01-01 17:05:42,455 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 166660 bytes
+2027-01-01 17:05:42,455 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 166660 bytes
+2027-01-01 17:05:57,251 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 17:05:57,256 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 17:05:57,256 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 17:06:27,276 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 17:06:27,280 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 17:06:27,280 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 17:06:34,730 INFO [uvicorn.access] [-] [IP]:0 - "POST /api/v1/auth/login HTTP/1.1" 200
+2027-01-01 17:06:34,952 INFO [uvicorn.access] [-] [IP]:0 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2027-01-01 17:06:34,972 INFO [uvicorn.access] [-] [IP]:0 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2027-01-01 17:06:35,164 INFO [uvicorn.access] [-] [IP]:0 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2027-01-01 17:06:35,366 INFO [backend.app.api.routes.websocket] [-] WebSocket client connecting (principal=[USER])
+2027-01-01 17:06:35,370 INFO [uvicorn.error] [-] [IP]:0 - "WebSocket /api/v1/ws?token=[REDACTED]" [accepted]
+2027-01-01 17:06:35,371 INFO [uvicorn.error] [-] connection open
+2027-01-01 17:06:35,386 INFO [backend.app.api.routes.websocket] [-] WebSocket client connected
+2027-01-01 17:06:35,387 INFO [backend.app.api.routes.websocket] [-] Sent initial status for 2 printers
+2027-01-01 17:06:35,446 INFO [backend.app.api.routes.cloud] [dabdb54e] get_filament_info called with 1 IDs: ['GFG99']
+2027-01-01 17:06:35,448 INFO [uvicorn.access] [-] [IP]:0 - "POST /api/v1/cloud/filament-info HTTP/1.1" 200
+2027-01-01 17:06:35,481 INFO [backend.app.api.routes.printers] [3fa846e4] Cover: resolved plate 11 before download (subtask=bocnice-2)
+2027-01-01 17:06:57,301 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 17:06:57,306 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 17:06:57,306 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)
+2027-01-01 17:07:05,286 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 2
+2027-01-01 17:07:05,286 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2027-01-01 17:07:07,100 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 177199 bytes
+2027-01-01 17:07:07,100 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 177199 bytes
+2027-01-01 17:07:26,255 INFO [backend.app.api.routes.support] [f9ec157f] Log level changed to DEBUG
+2027-01-01 17:07:26,255 INFO [backend.app.api.routes.bug_report] [f9ec157f] Bug report: enabled debug logging
+2027-01-01 17:07:26,255 WARNING [backend.app.services.bambu_mqtt] [f9ec157f] [[SERIAL]] request_status_update: not connected
+2027-01-01 17:07:26,255 DEBUG [backend.app.services.bambu_mqtt] [f9ec157f] [[SERIAL]] Requesting status update (pushall)
+2027-01-01 17:07:26,256 INFO [uvicorn.access] [-] [IP]:0 - "POST /api/v1/bug-report/start-logging HTTP/1.1" 200
+2027-01-01 17:07:27,196 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 8089015, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2027-01-01 17:07:27,196 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2027-01-01 17:07:27,196 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8089015 (binary: 0b11110110110110110110111)
+2027-01-01 17:07:27,197 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: RUNNING, gcode_file: /data/Metadata/plate_11.gcode, subtask_name: bocnice-2
+2027-01-01 17:07:27,197 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] AMS dict fields: {'ams_exist_bits': '1', 'ams_exist_bits_raw': '1', 'cali_id': 255, 'cali_stat': 0, 'cfs': [2, 5, 7], 'insert_flag': True, 'power_on_flag': False, 'tray_exist_bits': '2', 'tray_hall_out_bits': '2', 'tray_is_bbl_bits': '2', 'tray_now': '1', 'tray_pre': '1', 'tray_read_done_bits': '2', 'tray_reading_bits': '0', 'tray_tar': '1', 'unbind_ams_stat': 0, 'version': 437}
+2027-01-01 17:07:27,197 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] tray_now updated: 1
+2027-01-01 17:07:27,197 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Merged AMS data: 1 new units, 1 total
+2027-01-01 17:07:27,197 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] AMS 0 info=0x11001103 -> extruder 1
+2027-01-01 17:07:27,197 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 1}
+2027-01-01 17:07:27,197 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_status: 768 (main=3, sub=0)
+2027-01-01 17:07:27,197 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2027-01-01 17:07:27,197 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] device.extruder.state=33042 (switch_state bits 12-14: 0)
+2027-01-01 17:07:27,198 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] info.temp direct: 37°C (heater OFF)
+2027-01-01 17:07:27,198 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ctc_info keys: ['temp']
+2027-01-01 17:07:27,198 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Chamber heating calculated: target=0.0, current=37.0, heating=False, respect_local=False
+2027-01-01 17:07:27,198 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Chamber temp updated to: 37.0, target: 0.0, heating: False
+2027-01-01 17:07:27,198 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: [{'attr': 117448960, 'code': 131109, 'ts_boot': 30989325, 'ts_unix': '20261205043343'}]
+2027-01-01 17:07:27,198 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ipcam field: {'agora_service': 'disable', 'brtc_service': 'enable', 'bs_state': 0, 'cap_pic_enable': 'invalid', 'cfg': '0', 'ipcam_dev': '1', 'ipcam_record': 'disable', 'laser_preview_res': 7, 'liveview_preview': True, 'mode_bits': 2, 'resolution': '1080p', 'rtsp_url': 'rtsps://[IP]:322/streaming/live/1', 'timelapse': 'disable', 'tl_external_free_kb': 11449088, 'tl_external_total_kb': 15358080, 'tl_internal_free_kb': 962560, 'tl_internal_total_kb': 962560, 'tl_store_hpd_type': 2, 'tl_store_path_type': 2, 'tutk_server': 'disable'}
+2027-01-01 17:07:27,198 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -56dBm
+2027-01-01 17:07:27,198 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}]
+2027-01-01 17:07:27,198 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [1]
+2027-01-01 17:07:27,199 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: RUNNING -> RUNNING, file: /data/Metadata/plate_11.gcode, subtask: bocnice-2
+2027-01-01 17:07:27,326 INFO [backend.app.services.print_scheduler] [-] Queue check: found 8 pending items: [(211, 2, None, 154), (205, 2, None, 148), (201, 2, None, 144), (216, 2, None, 159), (208, 2, None, 151), (214, 2, None, 157), (213, 2, None, 156), (206, 2, None, 149)]
+2027-01-01 17:07:27,330 INFO [backend.app.services.print_scheduler] [-] Queue skip summary: {'manual_start': 8}
+2027-01-01 17:07:27,330 INFO [backend.app.services.print_scheduler] [-] Queue: printer 2 unavailable — an item is already printing on it (now: connected=True, state=RUNNING, awaiting_plate_clear=False)

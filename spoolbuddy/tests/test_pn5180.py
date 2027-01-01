@@ -278,7 +278,7 @@ class TestNfcReaderPoll:
         from daemon.nfc_reader import NFCReader
 
         reader = NFCReader()
-        reader._nfc = _reader(pn5180_mod, FakeChip(UID_7, sak=0x00))
+        reader._nfc = _reader(pn5180_mod, FakeChip(UID_7, sak=0x00, memory=_ntag(b"\x03\x00\xfe")))
 
         event, data = reader.poll()
 
@@ -998,10 +998,11 @@ class TestNfcReaderPollNdef:
         [TimeoutError("PN5180 BUSY timeout"), OSError(5, "Input/output error")],
         ids=["busy-timeout", "spi-error"],
     )
-    def test_reader_fault_during_ndef_read_still_reports_the_tag(self, pn5180_mod, error, caplog):
+    def test_reader_fault_during_ndef_read_still_reports_the_tag(self, pn5180_mod, monkeypatch, error, caplog):
         """As for a Bambu read (#3377), a fault costs the tag data, not the scan."""
         from daemon.nfc_reader import NFCReader, NFCState
 
+        monkeypatch.setattr("daemon.nfc_reader.NDEF_READ_WINDOW_S", 0.0)  # report on the first poll
         reader = NFCReader()
         reader._nfc = _reader(pn5180_mod, FakeChip(UID_7, sak=0x00, memory=_ntag(OPENTAG3D_AREA)))
         reader._nfc.ntag_read_pages = MagicMock(side_effect=error)
@@ -1018,9 +1019,10 @@ class TestNfcReaderPollNdef:
             for r in caplog.records
         )
 
-    def test_a_fault_outside_the_reads_still_reports_the_tag(self, pn5180_mod, caplog):
+    def test_a_fault_outside_the_reads_still_reports_the_tag(self, pn5180_mod, monkeypatch, caplog):
         from daemon.nfc_reader import NFCReader
 
+        monkeypatch.setattr("daemon.nfc_reader.NDEF_READ_WINDOW_S", 0.0)  # report on the first poll
         reader = NFCReader()
         reader._nfc = _reader(pn5180_mod, FakeChip(UID_7, sak=0x00, memory=_ntag(OPENTAG3D_AREA)))
         reader._nfc.reactivate_card = MagicMock(side_effect=OSError(5, "Input/output error"))
@@ -1064,3 +1066,179 @@ class TestNfcReaderPollNdef:
         reader._state = NFCState.IDLE
         reader.poll()
         assert _reads(chip) == [3, 7, 11, 15, 19, 23, 27, 31, 35, 39, 43, 47]
+
+
+# --- NDEF reads that fail while the tag stays on the reader (#3657) ---------------
+
+
+class GlitchChip(FakeChip):
+    """A tag that, once the scan has found it, misses some selects or answers some READs short.
+
+    With *deaf*, a select that gets no answer leaves the PN5180 hearing nothing
+    until a hardware reset (#4044).
+    """
+
+    def __init__(self, *args, missed_selects=0, short_reads=None, deaf=True, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.missed_selects = missed_selects
+        self.short_reads = dict(short_reads or {})  # page -> READs still answered with one byte
+        self.deaf = deaf
+        self.scanned = False
+
+    def _answer(self, frame: bytes) -> bytes:
+        if frame in (b"\x52", b"\x26"):  # WUPA, then REQA when that gets no answer
+            if self.scanned and self.missed_selects:
+                if frame == b"\x26":
+                    self.missed_selects -= 1
+                    self.stuck = self.deaf
+                self.level = None
+                return b""
+            self.scanned = True
+        elif frame[0] == 0x30 and self.short_reads.get(frame[1]):
+            self.short_reads[frame[1]] -= 1
+            return b"\x00"
+        return super()._answer(frame)
+
+
+@pytest.fixture
+def poll_with(pn5180_mod, monkeypatch):
+    """An NFCReader on a chip, and a clock that only moves when the test says so."""
+    from daemon import nfc_reader
+
+    clock = types.SimpleNamespace(now=100.0)
+    monkeypatch.setattr(nfc_reader, "time", types.SimpleNamespace(sleep=lambda _s: None, monotonic=lambda: clock.now))
+
+    def make(chip):
+        reader = nfc_reader.NFCReader()
+        reader._nfc = _reader(pn5180_mod, chip)
+        return reader, clock
+
+    return make
+
+
+def _written_tag(**kwargs) -> GlitchChip:
+    return GlitchChip(UID_7, sak=0x00, memory=_ntag(OPENTAG3D_AREA), **kwargs)
+
+
+FULL_HEX = OPENTAG3D_AREA[:-1].hex().upper()
+
+
+class TestNdefSelectRetry:
+    """PR #3730: 2 of 12 scans sent no data, as one select without an answer ended the read."""
+
+    @pytest.mark.parametrize("deaf", [True, False], ids=["deaf-until-reset", "recovers-by-itself"])
+    @pytest.mark.parametrize("missed", [1, 4])
+    def test_a_missed_select_is_tried_again(self, poll_with, missed, deaf, caplog):
+        reader, _clock = poll_with(_written_tag(missed_selects=missed, deaf=deaf))
+
+        with caplog.at_level("INFO", logger="daemon.nfc_reader"):
+            event, data = reader.poll()
+
+        assert event == "tag_detected"
+        assert data["ndef_hex"] == FULL_HEX
+        assert f"188 bytes, {missed + 1} selects, 12 READs, {missed} reader resets, 0 errors" in caplog.text
+
+    def test_without_a_reset_a_deaf_reader_never_selects_again(self, pn5180_mod):
+        """Why the select isn't just repeated, as the one before a Bambu read is."""
+        nfc = _reader(pn5180_mod, _written_tag(missed_selects=1))
+        assert nfc.activate_type_a() == (UID_7, 0x00)
+        assert [nfc.reactivate_card() for _ in range(5)] == [None] * 5
+        nfc.reset()
+        assert nfc.reactivate_card() == (UID_7, 0x00)
+
+    def test_a_first_select_that_answers_costs_no_reset(self, pn5180_mod):
+        from daemon.nfc_reader import NdefReadStats, read_ndef_area
+
+        chip = _written_tag()
+        stats = NdefReadStats()
+        assert read_ndef_area(_reader(pn5180_mod, chip), UID_7, stats) == OPENTAG3D_AREA[:-1]
+        assert (stats.selects, stats.resets, chip.resets, stats.complete) == (1, 0, 0, True)
+
+    def test_another_tag_ends_the_read_at_once(self, pn5180_mod):
+        from daemon.nfc_reader import NdefReadStats, read_ndef_area
+
+        stats = NdefReadStats()
+        other = bytes.fromhex("04AABBCCDDEEFF")
+        assert read_ndef_area(_reader(pn5180_mod, _written_tag()), other, stats) is None
+        assert (stats.selects, stats.reads, stats.complete) == (1, 0, False)
+
+
+class TestNdefReadWindow:
+    """A tag not read completely is read again on the next polls before it is reported."""
+
+    def test_one_short_read_is_retried_within_the_poll(self, poll_with):
+        """3 of 12 scans had one READ answered with rx_len=1; the retry after a reset read on."""
+        reader, _clock = poll_with(_written_tag(short_reads={19: 1}))
+        event, data = reader.poll()
+        assert (event, data["ndef_hex"]) == ("tag_detected", FULL_HEX)
+
+    def test_a_partial_read_is_read_again_on_the_next_poll(self, poll_with):
+        from daemon.nfc_reader import NDEF_READ_ATTEMPTS
+
+        reader, clock = poll_with(_written_tag(short_reads={19: NDEF_READ_ATTEMPTS}))
+        assert reader.poll() == ("none", None)
+        clock.now += 0.3
+        event, data = reader.poll()
+        assert (event, data["ndef_hex"]) == ("tag_detected", FULL_HEX)
+        assert reader.poll() == ("none", None)  # reported once
+
+    def test_a_tag_that_answers_no_select_is_read_again_on_the_next_poll(self, poll_with):
+        from daemon.nfc_reader import NDEF_SELECT_ATTEMPTS
+
+        reader, clock = poll_with(_written_tag(missed_selects=NDEF_SELECT_ATTEMPTS))
+        assert reader.poll() == ("none", None)
+        clock.now += 0.3
+        event, data = reader.poll()
+        assert (event, data["ndef_hex"]) == ("tag_detected", FULL_HEX)
+
+    def test_after_the_window_a_partial_read_is_reported_as_it_is(self, poll_with, caplog):
+        from daemon.nfc_reader import NDEF_READ_WINDOW_S
+
+        reader, clock = poll_with(_written_tag(short_reads={19: 10**6}))
+        assert reader.poll() == ("none", None)
+        clock.now += NDEF_READ_WINDOW_S - 0.1
+        assert reader.poll() == ("none", None)
+        clock.now += 0.1
+        with caplog.at_level("WARNING", logger="daemon.nfc_reader"):
+            event, data = reader.poll()
+        # Pages 4-18 arrived; the backend sees the message is cut off
+        assert (event, data["ndef_hex"]) == ("tag_detected", OPENTAG3D_AREA[:60].hex().upper())
+        assert "not fully read in 3.0 s" in caplog.text
+        assert reader.poll() == ("none", None)
+
+    @pytest.mark.parametrize(
+        ("area", "cc"),
+        [(b"\x03\x00\xfe", CC_NTAG215), (b"\x03\x00\xfe", bytes(4)), (b"\xff" * 200, CC_NTAG215)],
+        ids=["blank", "no-ndef-cc", "wiped"],
+    )
+    def test_a_tag_with_nothing_more_to_read_is_reported_at_once(self, poll_with, area, cc):
+        reader, _clock = poll_with(FakeChip(UID_7, sak=0x00, memory=_ntag(area, cc=cc)))
+        assert reader.poll()[0] == "tag_detected"
+
+    def test_a_tag_gone_before_it_was_reported_is_not_reported_as_removed(self, poll_with):
+        from daemon.nfc_reader import MISS_THRESHOLD, NFCState
+
+        chip = _written_tag(missed_selects=10**6)
+        reader, _clock = poll_with(chip)
+        assert [reader.poll() for _ in range(1 + MISS_THRESHOLD)] == [("none", None)] * (1 + MISS_THRESHOLD)
+        assert reader.state == NFCState.IDLE
+
+        # Put back, it is a new tag
+        chip.missed_selects = 0
+        event, data = reader.poll()
+        assert (event, data["ndef_hex"]) == ("tag_detected", FULL_HEX)
+
+    def test_another_tag_within_the_window_starts_over(self, poll_with, pn5180_mod):
+        from daemon.nfc_reader import NDEF_READ_WINDOW_S
+
+        reader, clock = poll_with(_written_tag(short_reads={19: 10**6}))
+        assert reader.poll() == ("none", None)
+
+        # Swapped for a tag that can't be read at first either: it gets its own 3 s
+        other = bytes.fromhex("04AABBCCDDEEFF")
+        chip = GlitchChip(other, sak=0x00, memory=_ntag(OPENTAG3D_AREA), short_reads={7: 4})
+        reader._nfc = _reader(pn5180_mod, chip)
+        clock.now += NDEF_READ_WINDOW_S
+        assert reader.poll() == ("none", None)
+        event, data = reader.poll()
+        assert (event, data["tag_uid"], data["ndef_hex"]) == ("tag_detected", other.hex().upper(), FULL_HEX)

@@ -29,6 +29,12 @@ MAX_NDEF_AREA = 888
 NDEF_NULL_RUN = 32
 # Tries per 4-page NDEF read: a plain READ, then reset and re-select (#3657)
 NDEF_READ_ATTEMPTS = 4
+# Selects before the first NDEF read, with a full RF init in between, as before
+# a write: one can get no answer even right after the scan found the tag (#3657)
+NDEF_SELECT_ATTEMPTS = 5
+# A tag whose NDEF data was not read completely is read again on the next polls
+# for this long after it arrived, before it is reported without it (#3657)
+NDEF_READ_WINDOW_S = 3.0
 # TLV types of an NTAG data area (NFC Forum Type 2): NULL, Lock Control,
 # Memory Control, NDEF Message, proprietary, Terminator
 _KNOWN_TLVS = frozenset((0x00, 0x01, 0x02, 0x03, 0xFD, 0xFE))
@@ -55,6 +61,8 @@ class NFCReader:
         # reader then resets before every further READ instead of trying a
         # plain one first (#3657)
         self._ndef_reset_first = False
+        self._report_pending = False  # the tag present has not been reported yet
+        self._arrived_at = 0.0  # when the tag present was first found
 
         try:
             from .pn5180 import PN5180
@@ -331,10 +339,13 @@ class NFCReader:
             uid_hex = uid_bytes.hex().upper()
             self._miss_count = 0
 
-            if self._state == NFCState.IDLE:
+            if self._state == NFCState.IDLE or self._report_pending:
+                if self._state == NFCState.IDLE or uid_hex != self._current_uid:
+                    self._arrived_at = time.monotonic()
                 self._state = NFCState.TAG_PRESENT
                 self._current_uid = uid_hex
                 self._current_sak = sak
+                self._report_pending = True
 
                 # Try reading Bambu tag data
                 tray_uuid = None
@@ -366,7 +377,7 @@ class NFCReader:
                         logger.warning("NDEF read failed for %s: %s", uid_hex, e)
                         area = None
                     finally:
-                        if stats.reads:
+                        if stats.reads or stats.resets:
                             # Some PN5180s answer nothing after an NTAG READ
                             # until a hardware reset, and the light RF cycle of
                             # the next poll doesn't clear that: without this the
@@ -380,15 +391,26 @@ class NFCReader:
                     if area:
                         ndef_hex = area.hex().upper()
                     logger.log(
-                        logging.INFO if stats.resets or stats.errors else logging.DEBUG,
-                        "NDEF read of %s: %d bytes, %d READs, %d reader resets, %d errors",
+                        logging.INFO if stats.resets or stats.errors or not stats.complete else logging.DEBUG,
+                        "NDEF read of %s: %d bytes, %d selects, %d READs, %d reader resets, %d errors",
                         uid_hex,
                         len(area or b""),
+                        stats.selects,
                         stats.reads,
                         stats.resets,
                         stats.errors,
                     )
+                    if not stats.complete:
+                        waited = time.monotonic() - self._arrived_at
+                        if waited < NDEF_READ_WINDOW_S:
+                            # Not reported yet: the next poll reads it again. If it
+                            # leaves first, its removal is not reported either.
+                            return "none", None
+                        logger.warning(
+                            "NDEF data of %s not fully read in %.1f s, reporting it as it is", uid_hex, waited
+                        )
 
+                self._report_pending = False
                 logger.info("Tag detected: %s (SAK=0x%02X, type=%s)", uid_hex, sak, tag_type)
                 return "tag_detected", {
                     "tag_uid": uid_hex,
@@ -407,11 +429,15 @@ class NFCReader:
             self._miss_count += 1
             if self._miss_count >= MISS_THRESHOLD:
                 old_uid = self._current_uid
+                reported = not self._report_pending
+                self._report_pending = False
                 self._state = NFCState.IDLE
                 self._current_uid = None
                 self._current_sak = None
                 self._miss_count = 0
-                logger.info("Tag removed: %s", old_uid)
+                logger.info("Tag removed: %s%s", old_uid, "" if reported else " (before it was reported)")
+                if not reported:
+                    return "none", None
                 return "tag_removed", {"tag_uid": old_uid}
 
         return "none", None
@@ -471,6 +497,8 @@ class NdefReadStats:
     """What one NDEF read cost, and what it learned about the reader (#3657)."""
 
     reset_first: bool = False  # reset before each READ after the first since a select
+    selects: int = 0  # tries to select the tag before the first READ
+    complete: bool = False  # nothing the tag holds was missed
     reads: int = 0
     resets: int = 0
     errors: int = 0
@@ -492,11 +520,13 @@ def read_ndef_area(nfc, uid: bytes, stats: NdefReadStats | None = None) -> bytes
     """
     if stats is None:
         stats = NdefReadStats()
-    card = nfc.reactivate_card()
-    if card is None or card[0] != uid:
+    if not _select_for_ndef(nfc, uid, stats):
         return None
     first = _read_ndef_chunk(nfc, uid, 3, stats)
-    if first is None or first[0] != 0xE1:
+    if first is None:
+        return None
+    stats.complete = True
+    if first[0] != 0xE1:
         return None
     capacity = min(first[2] * 8, MAX_NDEF_AREA)
     data = bytearray(first[4:])
@@ -515,9 +545,31 @@ def read_ndef_area(nfc, uid: bytes, stats: NdefReadStats | None = None) -> bytes
         chunk = _read_ndef_chunk(nfc, uid, page, stats)
         if chunk is None:
             # A read that stops early: send what there is, the backend says it's cut off
+            stats.complete = False
             logger.warning("NDEF read stopped at page %d", page)
             return bytes(data)
         data.extend(chunk)
+
+
+def _select_for_ndef(nfc, uid: bytes, stats: NdefReadStats) -> bool:
+    """Select the scanned tag before its first READ; False if it isn't *uid* or never answers.
+
+    Tried again only after a full RF init: a select that gets no answer leaves
+    the PN5180 answering nothing until a reset (see NFCReader.poll()).
+    """
+    for attempt in range(NDEF_SELECT_ATTEMPTS):
+        stats.selects += 1
+        if attempt:
+            stats.resets += 1
+            _rf_init(nfc)
+        card = nfc.reactivate_card()
+        if card is None:
+            continue
+        if card[0] != uid:
+            logger.info("NDEF read skipped: another tag answered (%s)", card[0].hex().upper())
+            return False
+        return True
+    return False
 
 
 def _read_ndef_chunk(nfc, uid: bytes, page: int, stats: NdefReadStats) -> bytes | None:

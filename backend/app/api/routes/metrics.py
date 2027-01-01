@@ -17,6 +17,16 @@ from backend.app.services.printer_manager import printer_manager, supports_chamb
 
 router = APIRouter(tags=["metrics"])
 
+# Which printers get a "chamber" fan sample, by the printer card's rules. Copied
+# from MODELS_WITH_CHAMBER_FAN and MODELS_WITH_EXHAUST_KIT in
+# frontend/src/pages/PrintersPage.tsx; test_p2s_accessory_fans.py checks that
+# they agree. Other models have no such fan but still report a speed of 0 for it.
+MODELS_WITH_CHAMBER_FAN = frozenset(
+    ["X1C", "X1", "X1E", "X2D", "P1S", "P2S", "H2D", "H2D Pro", "H2C", "H2S", "H3C", "P3C"]
+)
+# An add-on kit here, so it only counts once the printer reports it.
+MODELS_WITH_EXHAUST_KIT = frozenset(["P2S", "X2D"])
+
 
 async def get_prometheus_settings(db: AsyncSession) -> tuple[bool, str]:
     """Get Prometheus settings from database."""
@@ -303,36 +313,27 @@ async def get_metrics(
         status = all_statuses.get(printer.id)
         if not status:
             continue
-        # Part cooling fan
-        if "part_fan" in status.temperatures:
-            val = status.temperatures["part_fan"]
+        # None = the printer doesn't report this fan. "aux2" is the second
+        # auxiliary fan: left on the P2S, right on the X2D (#3373).
+        fans = {
+            "part": status.cooling_fan_speed,
+            "aux": status.big_fan1_speed,
+            "aux2": status.left_aux_fan_speed,
+        }
+        if printer.model in MODELS_WITH_CHAMBER_FAN and (
+            printer.model not in MODELS_WITH_EXHAUST_KIT or status.exhaust_fan_present
+        ):
+            fans["chamber"] = status.big_fan2_speed
+        for fan, speed in fans.items():
+            if speed is None:
+                continue
             labels = format_labels(
                 printer_id=str(printer.id),
                 printer_name=printer.name,
                 serial=printer.serial_number,
-                fan="part",
+                fan=fan,
             )
-            lines.append(f"bambuddy_fan_speed_percent{labels} {val:.1f}")
-        # Aux fan
-        if "aux_fan" in status.temperatures:
-            val = status.temperatures["aux_fan"]
-            labels = format_labels(
-                printer_id=str(printer.id),
-                printer_name=printer.name,
-                serial=printer.serial_number,
-                fan="aux",
-            )
-            lines.append(f"bambuddy_fan_speed_percent{labels} {val:.1f}")
-        # Chamber fan
-        if "chamber_fan" in status.temperatures:
-            val = status.temperatures["chamber_fan"]
-            labels = format_labels(
-                printer_id=str(printer.id),
-                printer_name=printer.name,
-                serial=printer.serial_number,
-                fan="chamber",
-            )
-            lines.append(f"bambuddy_fan_speed_percent{labels} {val:.1f}")
+            lines.append(f"bambuddy_fan_speed_percent{labels} {speed:.1f}")
 
     # =========================================================================
     # WiFi signal

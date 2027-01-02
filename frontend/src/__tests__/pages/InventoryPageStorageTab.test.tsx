@@ -7,9 +7,25 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
+import { setAuthToken } from '../../api/client';
 import { render } from '../utils';
 import { server } from '../mocks/server';
 import InventoryPageRouter from '../../pages/InventoryPage';
+
+// Keep the real DndContext but expose its props, so a drag can be finished from the test:
+// jsdom has no layout, which the pointer and keyboard sensors need to find a target.
+let dndProps: any = null;
+vi.mock('@dnd-kit/core', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@dnd-kit/core')>();
+  const React = await import('react');
+  return {
+    ...actual,
+    DndContext: (props: any) => {
+      dndProps = props;
+      return React.createElement(actual.DndContext, props);
+    },
+  };
+});
 
 const BASE = {
   subtype: null, brand: 'eSun', color_name: 'Blue', rgba: '0000FFFF',
@@ -148,6 +164,118 @@ describe('InventoryPage — Storage tab', () => {
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByLabelText('Name')).toHaveValue('Drybox 1');
     expect(within(dialog).getByLabelText('Max. spools')).toHaveValue(4);
+  });
+});
+
+describe('InventoryPage — Storage tab drag and drop', () => {
+  const dragEvent = (spoolId: number, boxId: number | null) => ({
+    active: { id: `storage-drag-${spoolId}`, data: { current: { spoolId } } },
+    over: boxId === null ? null : { id: `storage-drop-${boxId}`, data: { current: { boxId } } },
+  });
+  const startDrag = (spoolId: number) => act(() => dndProps.onDragStart(dragEvent(spoolId, null)));
+  const drop = (spoolId: number, boxId: number | null) => act(() => dndProps.onDragEnd(dragEvent(spoolId, boxId)));
+
+  it('gives every spool a drag handle for users who can edit spools', async () => {
+    await openStorageTab();
+    expect(screen.getAllByRole('button', { name: /^Drag spool \d+ to another location$/ })).toHaveLength(3);
+  });
+
+  it('moves a spool dropped on another card through the same call as "Move to"', async () => {
+    await openStorageTab();
+    drop(2, 11);
+    await waitFor(() => expect(patched).toEqual({ id: '2', body: { location_id: 11 } }));
+  });
+
+  it('moves through the Spoolman endpoint in Spoolman mode', async () => {
+    server.use(
+      http.get('/api/v1/settings/spoolman', () =>
+        HttpResponse.json({ spoolman_enabled: 'true', spoolman_url: 'http://spoolman' }),
+      ),
+      http.get('/api/v1/spoolman/inventory/spools', () => HttpResponse.json([SPOOLS[0]])),
+      http.patch('/api/v1/spoolman/inventory/spools/:id', async ({ params, request }) => {
+        spoolmanPatched = { id: String(params.id), body: await request.json() };
+        return HttpResponse.json(SPOOLS[0]);
+      }),
+    );
+    await openStorageTab();
+    await screen.findByRole('button', { name: 'Drag spool 1 to another location' });
+    drop(1, 11);
+    await waitFor(() => expect(spoolmanPatched).toEqual({ id: '1', body: { location_id: 11 } }));
+    expect(patched).toBeNull();
+  });
+
+  it('clears the location when a spool is dropped on "No location"', async () => {
+    await openStorageTab();
+    drop(1, 0);
+    await waitFor(() => expect(patched).toEqual({ id: '1', body: { location_id: null } }));
+  });
+
+  it('shows "No location" as a drop target while dragging, also when no spool sits there', async () => {
+    server.use(http.get('/api/v1/inventory/spools', () => HttpResponse.json(SPOOLS.filter((s) => s.id !== 3))));
+    await openStorageTab();
+    expect(screen.queryByTestId('storage-box-0')).toBeNull();
+    startDrag(1);
+    expect(await screen.findByTestId('storage-box-0')).toHaveAttribute('data-drop-state', 'target');
+    drop(1, 0);
+    await waitFor(() => expect(patched).toEqual({ id: '1', body: { location_id: null } }));
+  });
+
+  describe('on a card without a free slot', () => {
+    beforeEach(() => {
+      server.use(
+        http.get('/api/v1/inventory/locations', () =>
+          HttpResponse.json([{ ...LOCATIONS[0], max_spools: 2 }, LOCATIONS[1], LOCATIONS[2]]),
+        ),
+      );
+    });
+
+    it('marks the full card while dragging and the others as targets', async () => {
+      await openStorageTab();
+      startDrag(3);
+      expect(await screen.findByTestId('storage-box-10')).toHaveAttribute('data-drop-state', 'refused');
+      expect(screen.getByTestId('storage-box-10')).toHaveTextContent('Full');
+      expect(screen.getByTestId('storage-box-11')).toHaveAttribute('data-drop-state', 'target');
+    });
+
+    it('refuses the drop and moves nothing', async () => {
+      await openStorageTab();
+      startDrag(3);
+      drop(3, 10);
+      expect(await screen.findByText('Drybox 1 has no free slot')).toBeInTheDocument();
+      expect(patched).toBeNull();
+      expect(screen.getByTestId('storage-box-10')).not.toHaveAttribute('data-drop-state');
+    });
+  });
+
+  it('ignores a drop on the card the spool already sits in, or outside any card', async () => {
+    await openStorageTab();
+    drop(1, 10);
+    drop(1, null);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(patched).toBeNull();
+  });
+
+  describe('for users who may only read the inventory', () => {
+    beforeEach(() => {
+      setAuthToken('test-token', 'session');
+      server.use(
+        http.get('*/api/v1/auth/status', () => HttpResponse.json({ auth_enabled: true, requires_setup: false })),
+        http.get('*/api/v1/auth/me', () =>
+          HttpResponse.json({ id: 7, username: 'viewer', is_admin: false, permissions: ['inventory:read'] }),
+        ),
+      );
+    });
+    afterEach(() => {
+      setAuthToken(null);
+    });
+
+    it('offers no drag handle and ignores a drop', async () => {
+      await openStorageTab();
+      expect(screen.queryAllByRole('button', { name: /^Drag spool/ })).toHaveLength(0);
+      drop(2, 11);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(patched).toBeNull();
+    });
   });
 });
 

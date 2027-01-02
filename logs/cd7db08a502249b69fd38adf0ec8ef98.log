@@ -1,0 +1,153 @@
+2027-01-02 20:13:22,611 INFO [root] [-] Logging to file: /app/logs/bambuddy.log
+2027-01-02 20:13:22,627 INFO [root] [-] Bambuddy starting - debug=False, log_level=INFO
+2027-01-02 20:13:27,410 INFO [uvicorn.error] [-] Started server process [1]
+2027-01-02 20:13:27,410 INFO [uvicorn.error] [-] Waiting for application startup.
+2027-01-02 20:13:27,414 INFO [backend.app.core.fd_limit] [-] Raised the open-file limit from 1024 to 524288 (hard limit 524288)
+2027-01-02 20:13:34,218 INFO [backend.app.core.encryption] [-] Generated new MFA encryption key and saved to /app/data/.mfa_encryption_key
+2027-01-02 20:13:34,283 INFO [backend.app.core.database] [-] Created default group: Administrators
+2027-01-02 20:13:34,283 INFO [backend.app.core.database] [-] Created default group: Operators
+2027-01-02 20:13:34,284 INFO [backend.app.core.database] [-] Created default group: Viewers
+2027-01-02 20:13:34,962 INFO [backend.app.core.database] [-] Seeded 91 default spool catalog entries
+2027-01-02 20:13:35,566 INFO [backend.app.core.database] [-] Added 805 default color catalog entries
+2027-01-02 20:13:35,800 INFO [backend.app.services.mqtt_relay] [-] MQTT relay disabled
+2027-01-02 20:13:35,819 INFO [backend.app.services.smart_plug_manager] [-] Smart plug scheduler started
+2027-01-02 20:13:35,819 INFO [backend.app.services.smart_plug_manager] [-] Smart plug energy snapshot loop started
+2027-01-02 20:13:35,820 INFO [backend.app.services.smart_plug_manager] [-] Smart plug power alert loop started
+2027-01-02 20:13:35,820 INFO [backend.app.services.smart_plug_manager] [-] Smart plug MQTT relay energy loop started
+2027-01-02 20:13:35,821 INFO [backend.app.services.ha_sensor_manager] [-] Home Assistant sensor poller started
+2027-01-02 20:13:35,821 INFO [backend.app.services.location_ha_sensor_manager] [-] Home Assistant location-sensor poller started
+2027-01-02 20:13:35,832 INFO [backend.app.services.print_scheduler] [-] Print scheduler started
+2027-01-02 20:13:35,860 INFO [backend.app.services.notification_service] [-] Notification digest scheduler started
+2027-01-02 20:13:35,907 INFO [backend.app.services.github_backup] [-] Starting GitHub backup scheduler
+2027-01-02 20:13:35,908 INFO [backend.app.services.local_backup] [-] Starting local backup scheduler
+2027-01-02 20:13:35,922 INFO [backend.app.services.obico_detection] [-] Starting Obico detection service
+2027-01-02 20:13:35,922 INFO [backend.app.services.octoeverywhere_detection] [-] Starting OctoEverywhere detection service
+2027-01-02 20:13:35,923 INFO [backend.app.services.library_trash] [-] Starting library trash sweeper
+2027-01-02 20:13:35,923 INFO [backend.app.services.archive_purge] [-] Starting archive auto-purge sweeper
+2027-01-02 20:13:35,923 INFO [backend.app.main] [-] AMS history recording started
+2027-01-02 20:13:35,924 INFO [backend.app.main] [-] Printer sensor history recording started
+2027-01-02 20:13:35,924 INFO [backend.app.main] [-] Printer runtime tracking started
+2027-01-02 20:13:35,924 INFO [backend.app.main] [-] SpoolBuddy watchdog started
+2027-01-02 20:13:35,925 INFO [backend.app.main] [-] Camera stream cleanup started
+2027-01-02 20:13:35,925 INFO [backend.app.main] [-] Printer connection watchdog started
+2027-01-02 20:13:36,185 INFO [backend.app.main] [-] Expected prints cleanup started
+2027-01-02 20:13:36,186 INFO [backend.app.main] [-] Auth periodic cleanup started
+2027-01-02 20:13:36,188 INFO [backend.app.services.loop_watchdog] [-] Event-loop stall watchdog started — dumps all thread stacks to stderr if the loop stalls for more than 30s
+2027-01-02 20:13:36,228 INFO [root] [-] Virtual printer manager synced from database
+2027-01-02 20:13:36,231 INFO [uvicorn.error] [-] Application startup complete.
+2027-01-02 20:13:36,235 INFO [uvicorn.error] [-] Uvicorn running on http://[IP]:8001 (Press CTRL+C to quit)
+2027-01-02 20:13:40,614 INFO [backend.app.api.routes.websocket] [-] WebSocket client connecting (principal=<anonymous>)
+2027-01-02 20:13:40,615 INFO [uvicorn.error] [-] [IP]:34496 - "WebSocket /api/v1/ws" [accepted]
+2027-01-02 20:13:40,615 INFO [uvicorn.error] [-] connection open
+2027-01-02 20:13:40,632 INFO [backend.app.api.routes.websocket] [-] WebSocket client connected
+2027-01-02 20:13:40,632 INFO [backend.app.api.routes.websocket] [-] Sent initial status for 0 printers
+2027-01-02 20:13:40,633 INFO [backend.app.api.routes.websocket] [-] WebSocket client disconnected normally
+2027-01-02 20:13:41,055 INFO [backend.app.api.routes.websocket] [-] WebSocket client connecting (principal=<anonymous>)
+2027-01-02 20:13:41,056 INFO [uvicorn.error] [-] [IP]:34592 - "WebSocket /api/v1/ws" [accepted]
+2027-01-02 20:13:41,056 INFO [uvicorn.error] [-] connection open
+2027-01-02 20:13:41,066 INFO [backend.app.api.routes.websocket] [-] WebSocket client connected
+2027-01-02 20:13:41,067 INFO [backend.app.api.routes.websocket] [-] Sent initial status for 0 printers
+2027-01-02 20:13:41,067 INFO [backend.app.api.routes.websocket] [-] WebSocket client disconnected normally
+2027-01-02 20:13:41,423 INFO [uvicorn.access] [-] [IP]:34594 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2027-01-02 20:13:41,442 INFO [uvicorn.access] [-] [IP]:34582 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2027-01-02 20:14:04,017 INFO [backend.app.api.routes.auth] [d4dd9e1f] Creating admin user: [USER]
+2027-01-02 20:14:04,060 INFO [backend.app.api.routes.auth] [d4dd9e1f] Added new admin user to Administrators group
+2027-01-02 20:14:04,060 INFO [backend.app.api.routes.auth] [d4dd9e1f] Admin user added to session: [USER]
+2027-01-02 20:14:04,093 INFO [backend.app.api.routes.auth] [d4dd9e1f] Admin user created successfully: 1
+2027-01-02 20:14:04,093 INFO [backend.app.api.routes.auth] [d4dd9e1f] Setup completed: auth_enabled=True, admin_created=True
+2027-01-02 20:14:04,096 INFO [uvicorn.access] [-] [IP]:36120 - "POST /api/v1/auth/setup HTTP/1.1" 200
+2027-01-02 20:14:13,415 INFO [uvicorn.access] [-] [IP]:34966 - "POST /api/v1/auth/login HTTP/1.1" 200
+2027-01-02 20:14:13,591 INFO [uvicorn.access] [-] [IP]:34982 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2027-01-02 20:14:13,680 INFO [uvicorn.access] [-] [IP]:34966 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2027-01-02 20:14:14,742 INFO [uvicorn.access] [-] [IP]:35012 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2027-01-02 20:14:14,928 INFO [backend.app.api.routes.websocket] [-] WebSocket client connecting (principal=[USER])
+2027-01-02 20:14:14,942 INFO [uvicorn.error] [-] [IP]:35024 - "WebSocket /api/v1/ws?token=[REDACTED]" [accepted]
+2027-01-02 20:14:14,942 INFO [uvicorn.error] [-] connection open
+2027-01-02 20:14:14,989 INFO [backend.app.api.routes.websocket] [-] WebSocket client connected
+2027-01-02 20:14:14,990 INFO [backend.app.api.routes.websocket] [-] Sent initial status for 0 printers
+2027-01-02 20:14:17,823 INFO [backend.app.services.camera] [3e49870b] Found ffmpeg at: /usr/bin/ffmpeg
+2027-01-02 20:14:19,036 INFO [backend.app.services.mqtt_relay] [ff2bc409] MQTT relay disabled
+2027-01-02 20:14:19,053 INFO [uvicorn.access] [-] [IP]:35012 - "PUT /api/v1/settings/ HTTP/1.1" 200
+2027-01-02 20:14:32,501 INFO [backend.app.services.mqtt_relay] [11aa4c2d] MQTT relay disabled
+2027-01-02 20:14:32,520 INFO [uvicorn.access] [-] [IP]:35012 - "PUT /api/v1/settings/ HTTP/1.1" 200
+2027-01-02 20:14:36,575 INFO [backend.app.services.announcements] [-] Announcements feed #22: 1 for this install
+2027-01-02 20:15:03,352 INFO [uvicorn.access] [-] [IP]:35012 - "POST /api/v1/users/ HTTP/1.1" 201
+2027-01-02 20:20:04,088 INFO [backend.app.services.discovery] [b03a5054] Starting subnet scan of [IP]/24 (254 hosts)
+2027-01-02 20:20:04,147 INFO [uvicorn.access] [-] [IP]:35012 - "POST /api/v1/discovery/scan HTTP/1.1" 200
+2027-01-02 20:20:04,231 INFO [backend.app.services.discovery] [b03a5054] Found potential Bambu printer at [IP]
+2027-01-02 20:20:10,337 INFO [backend.app.services.discovery] [b03a5054] Subnet scan complete. Found 1 printers.
+2027-01-02 20:20:36,388 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Request topic subscription accepted. ams_mapping capture enabled for slicer-initiated prints.
+2027-01-02 20:20:36,593 INFO [uvicorn.access] [-] [IP]:57220 - "POST /api/v1/printers/diagnostic HTTP/1.1" 200
+2027-01-02 20:20:47,184 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Request topic subscription accepted. ams_mapping capture enabled for slicer-initiated prints.
+2027-01-02 20:20:47,379 INFO [uvicorn.access] [-] [IP]:35012 - "POST /api/v1/printers/diagnostic HTTP/1.1" 200
+2027-01-02 20:20:51,092 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Request topic subscription accepted. ams_mapping capture enabled for slicer-initiated prints.
+2027-01-02 20:20:51,177 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Firmware version: 01.03.00.00
+2027-01-02 20:20:51,225 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] AMS Filament Backup: ON
+2027-01-02 20:20:51,331 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Device identification: no known id fields; device.keys=['airduct', 'aps', 'bed', 'bed_temp', 'cam', 'ctc', 'ext_tool', 'extruder', 'fan', 'fourth_axis', 'holder', 'laser', 'nozzle', 'plate', 'toolhead', 'type']
+2027-01-02 20:20:51,372 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] State is FINISH but completion NOT triggered: prev=None, was_running=False, already_triggered=False, has_callback=False
+2027-01-02 20:21:06,677 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Request topic subscription accepted. ams_mapping capture enabled for slicer-initiated prints.
+2027-01-02 20:21:08,761 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Firmware version: 01.03.00.00
+2027-01-02 20:21:08,885 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] AMS Filament Backup: ON
+2027-01-02 20:21:09,457 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Device identification: no known id fields; device.keys=['airduct', 'aps', 'bed', 'bed_temp', 'cam', 'ctc', 'ext_tool', 'extruder', 'fan', 'fourth_axis', 'holder', 'laser', 'nozzle', 'plate', 'toolhead', 'type']
+2027-01-02 20:21:09,698 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] State is FINISH but completion NOT triggered: prev=None, was_running=False, already_triggered=False, has_callback=True
+2027-01-02 20:21:10,237 INFO [backend.app.main] [-] [Printer 1] Broadcasting AMS change via WebSocket
+2027-01-02 20:21:10,299 INFO [backend.app.main] [-] [Printer 1] Broadcasting AMS change via WebSocket
+2027-01-02 20:21:11,281 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Requesting K-profiles for nozzle_diameter=0.4 (attempt 1/2, seq_id=3)
+2027-01-02 20:21:11,430 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] K-profile response: nozzle=0.4, seq_id=3, 0 profiles, matched=True
+2027-01-02 20:21:11,472 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Got 0 K-profiles for nozzle=0.4
+2027-01-02 20:21:11,520 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Got 0 K-profiles for nozzle=0.4 on attempt 1
+2027-01-02 20:21:11,534 INFO [backend.app.main] [-] [Printer 1] Primed K-profile table for nozzle 0.4: 0 profiles
+2027-01-02 20:21:11,861 INFO [uvicorn.access] [-] [IP]:35012 - "POST /api/v1/printers/ HTTP/1.1" 200
+2027-01-02 20:21:15,924 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Request topic subscription accepted. ams_mapping capture enabled for slicer-initiated prints.
+2027-01-02 20:21:16,031 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] AMS Filament Backup: ON
+2027-01-02 20:21:16,035 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Device identification: no known id fields; device.keys=['airduct', 'aps', 'bed', 'bed_temp', 'cam', 'ctc', 'ext_tool', 'extruder', 'fan', 'fourth_axis', 'holder', 'laser', 'nozzle', 'plate', 'toolhead', 'type']
+2027-01-02 20:21:16,105 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] State is FINISH but completion NOT triggered: prev=None, was_running=False, already_triggered=False, has_callback=False
+2027-01-02 20:21:17,182 INFO [uvicorn.access] [-] [IP]:54244 - "POST /api/v1/printers/diagnostic HTTP/1.1" 200
+2027-01-02 20:21:17,446 INFO [uvicorn.access] [-] [IP]:54220 - "POST /api/v1/discovery/stop HTTP/1.1" 200
+2027-01-02 20:21:18,703 INFO [backend.app.services.spool_tag_matcher] [-] Color resolve: tray_id_name='A00-B9' rgba='0A2989FF' → resolved='Blue'
+2027-01-02 20:21:18,914 INFO [uvicorn.access] [-] [IP]:54230 - "POST /api/v1/discovery/scan/stop HTTP/1.1" 200
+2027-01-02 20:21:20,165 INFO [uvicorn.access] [-] [IP]:35012 - "POST /api/v1/printers/ HTTP/1.1" 400
+2027-01-02 20:21:20,263 INFO [backend.app.services.spool_tag_matcher] [-] Auto-created spool 1 from AMS tray data: PLA Basic Blue (tag=9AA5F7BF00000100 uuid=5A315E5655F74435BE07296BF8F4FC2F)
+2027-01-02 20:21:22,580 INFO [backend.app.services.spool_tag_matcher] [-] Auto-assigned spool 1 to printer 1 AMS0-T0 (RFID match)
+2027-01-02 20:21:22,794 INFO [backend.app.api.routes.cloud] [18e732fe] get_filament_info called with 2 IDs: ['GFA00', 'GFG03']
+2027-01-02 20:21:22,983 INFO [backend.app.main] [-] RFID auto-assigned spool 1 to printer 1 AMS0-T0
+2027-01-02 20:21:23,028 INFO [uvicorn.access] [-] [IP]:44082 - "POST /api/v1/cloud/filament-info HTTP/1.1" 200
+2027-01-02 20:21:24,503 INFO [backend.app.services.spool_tag_matcher] [-] Color resolve: tray_id_name='A00-N1' rgba='6F5034FF' → resolved='Cocoa Brown'
+2027-01-02 20:21:25,258 INFO [backend.app.services.spool_tag_matcher] [-] Auto-created spool 2 from AMS tray data: PLA Basic Cocoa Brown (tag=7E30840400000100 uuid=68B52F59ED9A4701A41379B368C71914)
+2027-01-02 20:21:25,525 INFO [backend.app.services.spool_tag_matcher] [-] Auto-assigned spool 2 to printer 1 AMS0-T1 (RFID match)
+2027-01-02 20:21:25,779 INFO [backend.app.main] [-] RFID auto-assigned spool 2 to printer 1 AMS0-T1
+2027-01-02 20:21:28,373 INFO [backend.app.services.spool_tag_matcher] [-] Color resolve: tray_id_name='A00-A1' rgba='FF9016FF' → resolved='Pumpkin Orange'
+2027-01-02 20:21:28,526 INFO [backend.app.services.firmware_check] [8c9a6199] Got Bambu Lab build ID: o8o5Clfh7kPhp6wsvNE4B
+2027-01-02 20:21:29,031 INFO [backend.app.services.spool_tag_matcher] [-] Auto-created spool 3 from AMS tray data: PLA Basic Pumpkin Orange (tag=CABFBAAA00000100 uuid=11249CA9DAE54E9F826837FC6A987707)
+2027-01-02 20:21:29,565 INFO [backend.app.services.spool_tag_matcher] [-] Auto-assigned spool 3 to printer 1 AMS0-T2 (RFID match)
+2027-01-02 20:21:29,893 INFO [backend.app.main] [-] RFID auto-assigned spool 3 to printer 1 AMS0-T2
+2027-01-02 20:21:31,005 INFO [backend.app.services.spool_tag_matcher] [-] Color resolve: tray_id_name='G03-W00' rgba='FFFFFFFF' → resolved='White'
+2027-01-02 20:21:31,255 INFO [backend.app.services.spool_tag_matcher] [-] Auto-created spool 4 from AMS tray data: PETG Matte White (tag=7A7444FD00000100 uuid=9BF0194EE0B9410191F7E37730F2F505)
+2027-01-02 20:21:31,288 INFO [backend.app.services.spool_tag_matcher] [-] Auto-assigned spool 4 to printer 1 AMS0-T3 (RFID match)
+2027-01-02 20:21:31,487 INFO [backend.app.main] [-] RFID auto-assigned spool 4 to printer 1 AMS0-T3
+2027-01-02 20:21:57,559 INFO [backend.app.api.routes.support] [86363446] Log level changed to DEBUG
+2027-01-02 20:21:57,563 INFO [backend.app.api.routes.bug_report] [86363446] Bug report: enabled debug logging
+2027-01-02 20:21:57,563 DEBUG [backend.app.services.bambu_mqtt] [86363446] [[SERIAL]] Requesting status update (pushall)
+2027-01-02 20:21:57,579 INFO [uvicorn.access] [-] [IP]:35012 - "POST /api/v1/bug-report/start-logging HTTP/1.1" 200
+2027-01-02 20:21:58,152 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 8089015, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2027-01-02 20:21:58,154 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2027-01-02 20:21:58,155 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8089015 (binary: 0b11110110110110110110111)
+2027-01-02 20:21:58,156 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: FINISH, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Film Sticking Fixture by Bambu Lab  AMS
+2027-01-02 20:21:58,157 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] AMS dict fields: {'ams_exist_bits': '1', 'ams_exist_bits_raw': '1', 'cali_id': 255, 'cali_stat': 0, 'cfs': [], 'insert_flag': True, 'power_on_flag': False, 'tray_exist_bits': 'f', 'tray_hall_out_bits': '0', 'tray_is_bbl_bits': 'f', 'tray_now': '255', 'tray_pre': '255', 'tray_read_done_bits': 'f', 'tray_reading_bits': '0', 'tray_tar': '255', 'unbind_ams_stat': 0, 'version': 4696}
+2027-01-02 20:21:58,159 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] tray_now updated: 255
+2027-01-02 20:21:58,161 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Merged AMS data: 1 new units, 1 total
+2027-01-02 20:21:58,162 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] AMS 0 info=0x10001003 -> extruder 0
+2027-01-02 20:21:58,206 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0}
+2027-01-02 20:21:58,207 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_status: 0 (main=0, sub=0)
+2027-01-02 20:21:58,208 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2027-01-02 20:21:58,210 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] device.extruder.state=1 (switch_state bits 12-14: 0)
+2027-01-02 20:21:58,215 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] info.temp direct: 24°C (heater OFF)
+2027-01-02 20:21:58,215 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ctc_info keys: ['temp']
+2027-01-02 20:21:58,216 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Chamber heating calculated: target=0.0, current=24.0, heating=False, respect_local=False
+2027-01-02 20:21:58,216 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Chamber temp updated to: 24.0, target: 0.0, heating: False
+2027-01-02 20:21:58,217 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2027-01-02 20:21:58,220 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ipcam field: {'agora_service': 'disable', 'brtc_service': 'enable', 'bs_state': 0, 'cap_pic_enable': 'invalid', 'ipcam_dev': '1', 'ipcam_record': 'enable', 'laser_preview_res': 7, 'liveview_preview': True, 'mode_bits': 2, 'resolution': '1080p', 'rtsp_url': 'rtsps://[IP]:322/streaming/live/1', 'timelapse': 'disable', 'tl_external_free_kb': 0, 'tl_external_total_kb': 0, 'tl_internal_free_kb': 942493, 'tl_internal_total_kb': 962560, 'tl_store_hpd_type': 2, 'tl_store_path_type': 2, 'tutk_server': 'disable'}
+2027-01-02 20:21:58,224 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -81dBm
+2027-01-02 20:21:58,225 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}]
+2027-01-02 20:21:58,227 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [0, 2]
+2027-01-02 20:21:58,227 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: FINISH -> FINISH, file: /data/Metadata/plate_1.gcode, subtask: Film Sticking Fixture by Bambu Lab  AMS
